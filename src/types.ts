@@ -35,7 +35,7 @@ export type ReportStatus = 'idle' | 'loading' | 'ready' | 'failed';
 
 export type InterviewType = 'hr_screening' | 'technical_domain' | 'behavioral_star';
 export type TargetLevel = 'B1' | 'B2' | 'C1';
-export type SpeechSpeed = 0.7 | 0.85 | 1.0 | 1.15;
+export type SpeechSpeed = 0.7 | 0.8 | 0.85 | 0.9 | 1.0 | 1.15;
 
 export interface InterviewConfig {
   position: string;

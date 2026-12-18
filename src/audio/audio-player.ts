@@ -1,21 +1,61 @@
 import { getSharedAudioContext, unlockAudioSync } from '../utils/audio-unlock';
+import {
+  AudioBoostChain,
+  DEFAULT_AI_GAIN,
+  clampAudioGain,
+  createAudioBoostChain,
+} from '../utils/audio-boost';
 
 export class AudioPlayer {
   private audioContext: AudioContext | null = null;
+  private boostChain: AudioBoostChain | null = null;
   private ownsContext = false;
   private scheduledTime = 0;
   private activeSources: AudioBufferSourceNode[] = [];
   private playbackRate = 1.0;
+  private gain = DEFAULT_AI_GAIN;
+  private playing = false;
   public onVolumeChange: ((volume: number) => void) | null = null;
   public onAutoplayBlocked: (() => void) | null = null;
+  public onPlaybackStateChange: ((isPlaying: boolean) => void) | null = null;
 
-  constructor(playbackRate = 1.0) {
+  constructor(playbackRate = 1.0, initialGain = DEFAULT_AI_GAIN) {
     this.playbackRate = Math.max(0.75, Math.min(1.25, playbackRate));
+    this.gain = clampAudioGain(initialGain);
     this.initContext();
   }
 
   setPlaybackRate(rate: number) {
     this.playbackRate = Math.max(0.75, Math.min(1.25, rate));
+  }
+
+  setGain(gain: number): number {
+    this.gain = clampAudioGain(gain);
+    if (this.boostChain) {
+      this.boostChain.setGain(this.gain);
+    }
+    return this.gain;
+  }
+
+  getGain(): number {
+    return this.gain;
+  }
+
+  isPlaying(): boolean {
+    return this.playing;
+  }
+
+  private setPlayingState(next: boolean) {
+    if (this.playing === next) return;
+    this.playing = next;
+    this.onPlaybackStateChange?.(next);
+  }
+
+  private ensureBoostChain() {
+    if (!this.audioContext) return;
+    if (!this.boostChain) {
+      this.boostChain = createAudioBoostChain(this.audioContext, this.gain);
+    }
   }
 
   private initContext() {
@@ -24,6 +64,7 @@ export class AudioPlayer {
     if (shared && shared.state !== 'closed') {
       this.audioContext = shared;
       this.ownsContext = false;
+      this.boostChain = createAudioBoostChain(this.audioContext, this.gain);
       return;
     }
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -36,6 +77,7 @@ export class AudioPlayer {
       this.audioContext = new AudioCtx();
     }
     this.ownsContext = true;
+    this.boostChain = createAudioBoostChain(this.audioContext, this.gain);
   }
 
   /**
@@ -97,10 +139,15 @@ export class AudioPlayer {
     const audioBuffer = this.audioContext.createBuffer(1, float32Array.length, 24000);
     audioBuffer.getChannelData(0).set(float32Array);
 
+    this.ensureBoostChain();
     const source = this.audioContext.createBufferSource();
     source.buffer = audioBuffer;
     source.playbackRate.value = this.playbackRate;
-    source.connect(this.audioContext.destination);
+    if (this.boostChain) {
+      source.connect(this.boostChain.input);
+    } else {
+      source.connect(this.audioContext.destination);
+    }
 
     const currentTime = this.audioContext.currentTime;
     if (this.scheduledTime < currentTime) {
@@ -110,11 +157,13 @@ export class AudioPlayer {
     source.start(this.scheduledTime);
     this.scheduledTime += audioBuffer.duration / this.playbackRate;
     this.activeSources.push(source);
+    this.setPlayingState(true);
 
     source.onended = () => {
       this.activeSources = this.activeSources.filter((s) => s !== source);
       if (this.activeSources.length === 0) {
         this.onVolumeChange?.(0);
+        this.setPlayingState(false);
       }
     };
   }
@@ -122,6 +171,7 @@ export class AudioPlayer {
   stopAll() {
     for (const source of this.activeSources) {
       try {
+        source.onended = null;
         source.stop();
         source.disconnect();
       } catch {
@@ -133,10 +183,15 @@ export class AudioPlayer {
       this.scheduledTime = this.audioContext.currentTime;
     }
     this.onVolumeChange?.(0);
+    this.setPlayingState(false);
   }
 
   close() {
     this.stopAll();
+    if (this.boostChain) {
+      this.boostChain.disconnect();
+      this.boostChain = null;
+    }
     if (this.ownsContext && this.audioContext && this.audioContext.state !== 'closed') {
       this.audioContext.close().catch(() => {});
     }

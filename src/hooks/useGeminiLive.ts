@@ -10,7 +10,8 @@ import { findProvider, activeKey, rotateKey } from '../services/providers';
 import { t, getLang } from '../i18n/store';
 import { ProviderError, ProviderErrorKind, isRotatable, shouldRotateOnReconnect } from '../services/errors';
 import { mergeTranscript } from '../utils/transcript';
-import { unlockAudioSync } from '../utils/audio-unlock';
+import { unlockAudioSync, stopEnglishTTS } from '../utils/audio-unlock';
+import { AudioBoostSettings, DEFAULT_AI_GAIN, clampAudioGain } from '../utils/audio-boost';
 import { useWakeLock } from './useWakeLock';
 import {
   CoachRole,
@@ -203,7 +204,11 @@ export interface StartSessionOptions {
   onAssessmentEnd?: (payload: AssessmentSessionPayload) => void;
 }
 
-export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (next: ProviderSettings) => void) {
+export function useGeminiLive(
+  settings: ProviderSettings,
+  onSettingsChange: (next: ProviderSettings) => void,
+  audioBoost?: AudioBoostSettings,
+) {
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [sessionMode, setSessionMode] = useState<'voice' | 'text'>('voice');
   const [callMode, setCallMode] = useState<CallMode>('practice');
@@ -234,6 +239,9 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   const timerRef = useRef<number | null>(null);
   const connectTimerRef = useRef<number | null>(null);
   const attemptTimerRef = useRef<number | null>(null);
+  const micResumeTimerRef = useRef<number | null>(null);
+  const aiVolumeGainRef = useRef<number>(clampAudioGain(audioBoost?.aiVolumeGain ?? DEFAULT_AI_GAIN));
+  const speakerphonePriorityRef = useRef<boolean>(Boolean(audioBoost?.speakerphonePriority));
   const sessionActiveRef = useRef(false);
   const isPausedRef = useRef(false);
   const captureStartedRef = useRef(false);
@@ -267,6 +275,26 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
+
+  useEffect(() => {
+    const nextGain = clampAudioGain(audioBoost?.aiVolumeGain ?? DEFAULT_AI_GAIN);
+    aiVolumeGainRef.current = nextGain;
+    playerRef.current?.setGain(nextGain);
+  }, [audioBoost?.aiVolumeGain]);
+
+  useEffect(() => {
+    const nextPriority = Boolean(audioBoost?.speakerphonePriority);
+    speakerphonePriorityRef.current = nextPriority;
+    if (!nextPriority && sessionActiveRef.current && !isPausedRef.current && !isMutedRef.current) {
+      if (micResumeTimerRef.current !== null) {
+        clearTimeout(micResumeTimerRef.current);
+        micResumeTimerRef.current = null;
+      }
+      if (recorderRef.current?.isMicSuspended()) {
+        void recorderRef.current.resumeMic();
+      }
+    }
+  }, [audioBoost?.speakerphonePriority]);
 
   useEffect(() => {
     feedbackLogsRef.current = feedbackLogs;
@@ -306,9 +334,18 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     }
   };
 
+  const clearMicResumeTimer = () => {
+    if (micResumeTimerRef.current !== null) {
+      clearTimeout(micResumeTimerRef.current);
+      micResumeTimerRef.current = null;
+    }
+  };
+
   const teardownRefs = useCallback(() => {
     clearTimer();
     clearConnectTimers();
+    clearMicResumeTimer();
+    stopEnglishTTS();
     recorderRef.current?.stop();
     playerRef.current?.close();
     clientRef.current?.disconnect();
@@ -508,6 +545,34 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     clientRef.current?.commitCurrentSpeech?.();
   }, []);
 
+  /**
+   * Immediately interrupts AI playback (Gemini Live PCM or Browser TTS) and
+   * re-opens the microphone so the user can speak right away.
+   */
+  const interruptAiAndListen = useCallback(() => {
+    if (!sessionActiveRef.current) return;
+    unlockAudioSync();
+    clearMicResumeTimer();
+    playerRef.current?.stopAll();
+    stopEnglishTTS();
+    clientRef.current?.interruptSpeaking?.();
+
+    isTalkingRef.current = false;
+    setIsTalking(false);
+    setAiVolume(0);
+
+    if (isMutedRef.current) {
+      isMutedRef.current = false;
+      setIsMuted(false);
+      recorderRef.current?.setMuted(false);
+      clientRef.current?.setMuted?.(false);
+    }
+
+    if (!isPausedRef.current) {
+      void recorderRef.current?.resumeMic();
+    }
+  }, []);
+
   const togglePause = useCallback(() => {
     if (!sessionActiveRef.current) return;
     setIsPaused((prev) => {
@@ -627,13 +692,38 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     };
 
     try {
-      playerRef.current = new AudioPlayer(options?.speechSpeed ?? 1.0);
+      playerRef.current = new AudioPlayer(options?.speechSpeed ?? 1.0, aiVolumeGainRef.current);
       playerRef.current.onVolumeChange = (vol) => {
         setAiVolume(vol);
         const talkingNow = vol > 0.05;
         isTalkingRef.current = talkingNow;
         setIsTalking(talkingNow);
         if (talkingNow) setIsProcessing(false);
+      };
+      playerRef.current.onPlaybackStateChange = (playing) => {
+        if (!sessionActiveRef.current) return;
+        if (playing) {
+          clearMicResumeTimer();
+          if (speakerphonePriorityRef.current && recorderRef.current) {
+            recorderRef.current.suspendMic();
+            clientRef.current?.setMuted?.(true);
+            setMicVolume(0);
+            micVolumeRef.current = 0;
+          }
+        } else if (speakerphonePriorityRef.current && recorderRef.current) {
+          clearMicResumeTimer();
+          micResumeTimerRef.current = window.setTimeout(() => {
+            micResumeTimerRef.current = null;
+            if (
+              sessionActiveRef.current &&
+              !isPausedRef.current &&
+              !isMutedRef.current &&
+              !playerRef.current?.isPlaying()
+            ) {
+              void recorderRef.current?.resumeMic();
+            }
+          }, 320);
+        }
       };
       playerRef.current.onAutoplayBlocked = () => {
         setNotice('Không phát được âm thanh tự động — kiểm tra âm lượng điện thoại hoặc API Key.');
@@ -1071,6 +1161,7 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     isMuted,
     toggleMute,
     commitCurrentSpeech,
+    interruptAiAndListen,
     isWakeLockActive,
     micVolume,
     aiVolume,

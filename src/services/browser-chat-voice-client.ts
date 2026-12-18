@@ -158,6 +158,21 @@ export class BrowserChatVoiceClient implements VoiceClient {
     this.commitUtterance();
   }
 
+  /**
+   * Immediately interrupts AI TTS playback and opens the microphone for the user to speak.
+   */
+  interruptSpeaking() {
+    if (this.stopped) return;
+    if (this.listenDelayTimer !== null) {
+      clearTimeout(this.listenDelayTimer);
+      this.listenDelayTimer = null;
+    }
+    this.stopSpeaking();
+    if (!this.muted && !this.textOnly) {
+      this.startListeningNow();
+    }
+  }
+
   private pauseListeningForAI() {
     if (this.listenDelayTimer !== null) {
       clearTimeout(this.listenDelayTimer);

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AuthUserProfile,
   DailyGoalMinutes,
@@ -7,12 +7,21 @@ import {
   ThemeMode,
   VocabCard,
 } from '../types';
-import { GEMINI_VOICES } from '../services/providers';
+import { AudioBoostSettings } from '../utils/audio-boost';
+import {
+  TUTOR_VOICE_PROFILES,
+  TutorVoiceProfile,
+  getTutorVoiceProfile,
+  previewTutorVoice,
+  stopVoicePreview,
+} from '../services/voice-preview';
 import { buildAnki, speakText } from '../utils/exporters';
 import {
   ChevronRight,
   X,
   Volume2,
+  Square,
+  Loader2,
   Download,
   Upload,
   Trash2,
@@ -23,9 +32,11 @@ import {
 
 interface Props {
   hasApiKey: boolean;
+  geminiApiKey: string | null;
   authUser: AuthUserProfile | null;
   onboarding: OnboardingProfile;
   voice: string;
+  audioBoost: AudioBoostSettings;
   dailyGoalMinutes: DailyGoalMinutes;
   themeMode: ThemeMode;
   vocabCards: VocabCard[];
@@ -33,6 +44,7 @@ interface Props {
   onOpenAuth: () => void;
   onUpdateOnboarding: (next: OnboardingProfile) => void;
   onSelectVoice: (voice: string) => void;
+  onUpdateAudioBoost: (next: AudioBoostSettings) => void;
   onChangeDailyGoal: (minutes: DailyGoalMinutes) => void;
   onOpenOnboarding: () => void;
   onOpenPlacement: () => void;
@@ -55,13 +67,15 @@ const DAILY_GOAL_OPTIONS: Array<{
   { minutes: 14, title: '14 phút / ngày', subtitle: 'Tăng tốc — Bứt phá nhanh nhất' },
 ];
 
-const SPEEDS: SpeechSpeed[] = [0.7, 0.85, 1.0, 1.15];
+const SPEEDS: SpeechSpeed[] = [0.8, 0.9, 1.0, 1.15];
 
 export const MoreSettingsTab: React.FC<Props> = ({
   hasApiKey,
+  geminiApiKey,
   authUser,
   onboarding,
   voice,
+  audioBoost,
   dailyGoalMinutes,
   themeMode,
   vocabCards,
@@ -69,6 +83,7 @@ export const MoreSettingsTab: React.FC<Props> = ({
   onOpenAuth,
   onUpdateOnboarding,
   onSelectVoice,
+  onUpdateAudioBoost,
   onChangeDailyGoal,
   onOpenOnboarding,
   onOpenPlacement,
@@ -82,7 +97,61 @@ export const MoreSettingsTab: React.FC<Props> = ({
     null | 'tutor' | 'goal' | 'personalize' | 'vocab' | 'backup'
   >(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
+  const [previewState, setPreviewState] = useState<'idle' | 'loading' | 'playing'>('idle');
+  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (openSheet !== 'tutor') {
+      stopVoicePreview();
+      setPreviewVoiceId(null);
+      setPreviewState('idle');
+      setPreviewNotice(null);
+    }
+  }, [openSheet]);
+
+  useEffect(() => {
+    return () => {
+      stopVoicePreview();
+    };
+  }, []);
+
+  const activeVoiceProfile = getTutorVoiceProfile(voice);
+
+  const handleSelectVoiceProfile = (profile: TutorVoiceProfile) => {
+    onSelectVoice(profile.id);
+    onUpdateOnboarding({
+      ...onboarding,
+      tutorName: profile.displayName,
+      tutorGender: profile.gender,
+    });
+  };
+
+  const handleTogglePreview = (profile: TutorVoiceProfile) => {
+    if (previewVoiceId === profile.id && previewState !== 'idle') {
+      stopVoicePreview();
+      setPreviewVoiceId(null);
+      setPreviewState('idle');
+      return;
+    }
+
+    setPreviewVoiceId(profile.id);
+    setPreviewNotice(null);
+    void previewTutorVoice({
+      voiceId: profile.id,
+      speechSpeed: onboarding.speechSpeed,
+      gain: audioBoost.aiVolumeGain,
+      geminiApiKey,
+      onStateChange: (st) => {
+        setPreviewState(st);
+        if (st === 'idle') {
+          setPreviewVoiceId((curr) => (curr === profile.id ? null : curr));
+        }
+      },
+      onNotice: (note) => setPreviewNotice(note),
+    });
+  };
 
   const handleDownloadAnki = () => {
     const csv = buildAnki(vocabCards);
@@ -170,8 +239,8 @@ export const MoreSettingsTab: React.FC<Props> = ({
             <span className="text-lg">🧑‍🏫</span>
             <div className="min-w-0">
               <p className="text-sm font-bold text-ink">Tùy biến Gia sư AI</p>
-              <p className="text-[11px] text-inkMuted">
-                {onboarding.tutorName} • Giọng {voice} • {onboarding.speechSpeed}x
+              <p className="text-[11px] text-inkMuted truncate">
+                {activeVoiceProfile.displayName} ({activeVoiceProfile.id}) • {onboarding.speechSpeed}x • {Math.round(audioBoost.aiVolumeGain * 100)}%
               </p>
             </div>
           </div>
@@ -285,97 +354,206 @@ export const MoreSettingsTab: React.FC<Props> = ({
               </button>
             </div>
 
-            {/* Gender */}
-            <div className="space-y-2">
-              <p className="text-xs font-extrabold text-inkMuted uppercase">Giới tính gia sư</p>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { id: 'female', label: 'Nữ (Chloe / Maya)' },
-                    { id: 'male', label: 'Nam (Leo / Ryan)' },
-                  ] as const
-                ).map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() =>
-                      onUpdateOnboarding({
-                        ...onboarding,
-                        tutorGender: g.id,
-                        tutorName: g.id === 'female' ? 'Chloe' : 'Leo',
-                      })
-                    }
-                    className={`min-h-[44px] rounded-2xl border text-xs font-extrabold transition ${
-                      onboarding.tutorGender === g.id
-                        ? 'bg-brand-soft border-brand text-brand'
-                        : 'bg-cardMuted border-line text-inkBody'
-                    }`}
-                  >
-                    {g.label}
-                  </button>
-                ))}
+            {/* Voice Cards with Live Audio Preview */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-extrabold text-inkMuted uppercase">
+                  Chọn giọng gia sư AI
+                </p>
+                <span className="text-[11px] font-semibold text-inkMuted">
+                  Bấm để nghe thử
+                </span>
               </div>
-            </div>
 
-            {/* Voice with Speaker Preview */}
-            <div className="space-y-2">
-              <p className="text-xs font-extrabold text-inkMuted uppercase">Giọng đọc (bấm loa nghe thử)</p>
-              <div className="grid grid-cols-2 gap-2">
-                {GEMINI_VOICES.map((v) => {
-                  const active = voice === v;
+              <div className="space-y-2">
+                {TUTOR_VOICE_PROFILES.map((profile) => {
+                  const selected = activeVoiceProfile.id === profile.id;
+                  const isThisLoading = previewVoiceId === profile.id && previewState === 'loading';
+                  const isThisPlaying = previewVoiceId === profile.id && previewState === 'playing';
+
                   return (
                     <div
-                      key={v}
-                      className={`flex items-center justify-between px-3 py-2.5 rounded-2xl border transition ${
-                        active
-                          ? 'bg-brand-soft border-brand text-brand'
-                          : 'bg-cardMuted/60 border-line text-ink'
+                      key={profile.id}
+                      className={`w-full rounded-2xl border p-3 flex items-center justify-between gap-2.5 transition ${
+                        selected
+                          ? 'bg-brand-soft/80 border-brand shadow-sm'
+                          : 'bg-cardMuted/50 border-line hover:border-brand/40'
                       }`}
                     >
                       <button
                         type="button"
-                        onClick={() => onSelectVoice(v)}
-                        className="text-xs font-extrabold flex-1 text-left"
+                        onClick={() => handleSelectVoiceProfile(profile)}
+                        className="flex-1 min-w-0 text-left flex items-center gap-2.5"
                       >
-                        {v}
+                        <div
+                          className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition ${
+                            selected
+                              ? 'bg-brand border-brand text-white'
+                              : 'bg-card border-line text-transparent'
+                          }`}
+                        >
+                          <Check className="w-3 h-3" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-extrabold text-ink truncate">
+                              {profile.displayName}
+                            </span>
+                            <span className="text-[10px] font-bold text-inkMuted">
+                              ({profile.id})
+                            </span>
+                            {profile.recommended && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-brand text-white text-[9px] font-extrabold shrink-0">
+                                Khuyên dùng
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-inkMuted truncate mt-0.5">
+                            {profile.traitsVi}
+                          </p>
+                        </div>
                       </button>
+
                       <button
                         type="button"
-                        onClick={() =>
-                          speakText(
-                            `Hi! I'm ${v}, your AI English speaking tutor. Let's practice today!`,
-                            onboarding.speechSpeed,
-                          )
+                        onClick={() => handleTogglePreview(profile)}
+                        aria-label={
+                          isThisPlaying
+                            ? `Dừng nghe thử giọng ${profile.displayName}`
+                            : `Nghe thử giọng ${profile.displayName}`
                         }
-                        aria-label={`Nghe thử giọng ${v}`}
-                        className="w-7 h-7 rounded-full bg-card border border-line text-brand flex items-center justify-center"
+                        className={`min-h-[34px] px-2.5 rounded-full border text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition active:scale-95 ${
+                          isThisPlaying || isThisLoading
+                            ? 'bg-brand text-white border-brand shadow-sm'
+                            : 'bg-card text-brand border-line hover:border-brand/50'
+                        }`}
                       >
-                        <Volume2 className="w-3.5 h-3.5" />
+                        {isThisLoading ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Đang tải</span>
+                          </>
+                        ) : isThisPlaying ? (
+                          <>
+                            <span className="flex items-center gap-0.5 h-3" aria-hidden="true">
+                              <span className="w-0.5 h-2 bg-current rounded-full animate-pulse" />
+                              <span className="w-0.5 h-3 bg-current rounded-full animate-pulse" />
+                              <span className="w-0.5 h-1.5 bg-current rounded-full animate-pulse" />
+                            </span>
+                            <Square className="w-2.5 h-2.5 fill-current" />
+                            <span>Dừng</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3.5 h-3.5" />
+                            <span>Nghe thử</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   );
                 })}
               </div>
+
+              {previewNotice && (
+                <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 rounded-xl px-3 py-2 leading-snug">
+                  {previewNotice}
+                </p>
+              )}
             </div>
 
-            {/* Speech Speed */}
+            {/* Speech Speed (0.8x / 0.9x / 1.0x / 1.15x) */}
             <div className="space-y-2">
-              <p className="text-xs font-extrabold text-inkMuted uppercase">Tốc độ nói của gia sư</p>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold text-inkMuted uppercase">Tốc độ nói của gia sư</p>
+                <span className="text-xs font-extrabold text-brand tabular-nums">
+                  {onboarding.speechSpeed}x
+                </span>
+              </div>
               <div className="grid grid-cols-4 gap-2">
                 {SPEEDS.map((spd) => (
                   <button
                     key={spd}
                     type="button"
                     onClick={() => onUpdateOnboarding({ ...onboarding, speechSpeed: spd })}
-                    className={`min-h-[42px] rounded-xl border text-xs font-extrabold transition ${
+                    className={`min-h-[40px] rounded-xl border text-xs font-extrabold tabular-nums transition ${
                       onboarding.speechSpeed === spd
-                        ? 'bg-brand text-white border-brand'
+                        ? 'bg-brand text-white border-brand shadow-sm'
                         : 'bg-cardMuted border-line text-inkBody'
                     }`}
                   >
                     {spd}x
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* AI Volume Boost Slider (100% - 300%) + Android Speakerphone Mode */}
+            <div className="rounded-2xl bg-cardMuted/60 border border-line p-3.5 space-y-3.5">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Volume2 className="w-4 h-4 text-brand shrink-0" />
+                    <p className="text-xs font-extrabold text-ink">Âm lượng AI (100% – 300%)</p>
+                  </div>
+                  <span className="text-xs font-extrabold text-brand tabular-nums">
+                    {Math.round(audioBoost.aiVolumeGain * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={100}
+                  max={300}
+                  step={10}
+                  value={Math.round(audioBoost.aiVolumeGain * 100)}
+                  onChange={(e) =>
+                    onUpdateAudioBoost({
+                      ...audioBoost,
+                      aiVolumeGain: Number(e.target.value) / 100,
+                    })
+                  }
+                  aria-label="Âm lượng AI (100% – 300%)"
+                  className="w-full accent-brand cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] font-semibold text-inkMuted tabular-nums">
+                  <span>100%</span>
+                  <span>180% (Chống rè)</span>
+                  <span>300%</span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-line flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-ink leading-snug">
+                    Loa ngoài to rõ (Khuyên dùng khi không đeo tai nghe)
+                  </p>
+                  <p className="text-[11px] text-inkMuted mt-0.5 leading-snug">
+                    Tạm nhả micro khi AI nói để Android phát qua loa ngoài chính to rõ gấp 3–4 lần.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={audioBoost.speakerphonePriority}
+                  aria-label="Loa ngoài to rõ (Khuyên dùng khi không đeo tai nghe)"
+                  onClick={() =>
+                    onUpdateAudioBoost({
+                      ...audioBoost,
+                      speakerphonePriority: !audioBoost.speakerphonePriority,
+                    })
+                  }
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    audioBoost.speakerphonePriority
+                      ? 'bg-brand'
+                      : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                      audioBoost.speakerphonePriority ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
               </div>
             </div>
 

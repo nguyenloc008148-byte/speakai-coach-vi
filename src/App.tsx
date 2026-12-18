@@ -14,6 +14,14 @@ import { SessionSummaryModal } from './components/SessionSummaryModal';
 import { ConfettiBurst } from './components/FluentlyEffects';
 import { unlockAudioSync } from './utils/audio-unlock';
 import {
+  AUDIO_BOOST_STORAGE_KEY,
+  AudioBoostSettings,
+  defaultAudioBoostSettings,
+  loadAudioBoostSettings,
+  saveAudioBoostSettings,
+} from './utils/audio-boost';
+import { findGeminiApiKey } from './services/voice-preview';
+import {
   AppTab,
   AuthUserProfile,
   CoachRole,
@@ -137,6 +145,7 @@ export default function App() {
   const [settings, setSettings] = useState<ProviderSettings>(loadProviderSettings);
   const [role, setRole] = useState<CoachRole>('friendly_chat');
   const [voice, setVoice] = useState<string>(loadInitialVoice);
+  const [audioBoost, setAudioBoost] = useState<AudioBoostSettings>(loadAudioBoostSettings);
   const [interviewConfig, setInterviewConfig] = useState<InterviewConfig>(loadInterviewConfig);
 
   // Learning, Onboarding, Gamification & Level-Support State
@@ -172,6 +181,15 @@ export default function App() {
     () => settings.providers.some((p) => p.keys && p.keys.length > 0),
     [settings.providers],
   );
+  const geminiApiKey = useMemo(
+    () => findGeminiApiKey(settings.providers),
+    [settings.providers],
+  );
+
+  const handleUpdateAudioBoost = useCallback((next: AudioBoostSettings) => {
+    const saved = saveAudioBoostSettings(next);
+    setAudioBoost(saved);
+  }, []);
 
   useEffect(() => {
     applyThemeMode(themeMode);
@@ -258,6 +276,7 @@ export default function App() {
     isMuted,
     toggleMute,
     commitCurrentSpeech,
+    interruptAiAndListen,
     micVolume,
     aiVolume,
     vocabCards,
@@ -279,7 +298,7 @@ export default function App() {
     reportStatus,
     startSession,
     endSession,
-  } = useGeminiLive(settings, updateSettings);
+  } = useGeminiLive(settings, updateSettings, audioBoost);
 
   // Active Speaking Time Tracker (real speaking seconds only)
   const recordActiveSeconds = useCallback((seconds: number) => {
@@ -756,6 +775,7 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
         PLACEMENT_SKIPPED_KEY,
         GAMIFICATION_STORAGE_KEY,
         ONBOARDING_STORAGE_KEY,
+        AUDIO_BOOST_STORAGE_KEY,
       ].forEach((k) => localStorage.removeItem(k));
     } catch {
       // ignore
@@ -769,6 +789,7 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
     setDailyGoalMinutes(10);
     setOnboarding(defaultOnboardingProfile());
     setGamification(defaultGamificationState());
+    setAudioBoost(defaultAudioBoostSettings());
   };
 
   const isCallActive = isConnected || phase === 'connecting';
@@ -835,9 +856,11 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
           {activeTab === 'more' && (
             <MoreSettingsTab
               hasApiKey={hasApiKey}
+              geminiApiKey={geminiApiKey}
               authUser={authUser}
               onboarding={onboarding}
               voice={voice}
+              audioBoost={audioBoost}
               dailyGoalMinutes={dailyGoalMinutes}
               themeMode={themeMode}
               vocabCards={vocabCards}
@@ -845,6 +868,7 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
               onOpenAuth={() => setIsAuthOpen(true)}
               onUpdateOnboarding={handleUpdateOnboarding}
               onSelectVoice={setVoice}
+              onUpdateAudioBoost={handleUpdateAudioBoost}
               onChangeDailyGoal={handleChangeDailyGoal}
               onOpenOnboarding={() => setIsOnboardingOpen(true)}
               onOpenPlacement={() => launchPlacementTest(placements.length > 0)}
@@ -892,8 +916,11 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
         translationProvider={reportProvider}
         error={error}
         notice={notice}
+        audioBoost={audioBoost}
+        onUpdateAudioBoost={handleUpdateAudioBoost}
         onToggleMute={toggleMute}
         onCommitSpeech={commitCurrentSpeech}
+        onInterruptAi={interruptAiAndListen}
         onEndCall={endSession}
         onOpenApiKeyWizard={() => {
           endSession();
@@ -963,6 +990,10 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
       <OnboardingModal
         isOpen={isOnboardingOpen}
         initialProfile={onboarding}
+        voice={voice}
+        geminiApiKey={geminiApiKey}
+        audioGain={audioBoost.aiVolumeGain}
+        onSelectVoice={setVoice}
         onClose={() => setIsOnboardingOpen(false)}
         onComplete={handleCompleteOnboarding}
       />

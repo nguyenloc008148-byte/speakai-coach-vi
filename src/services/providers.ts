@@ -3,7 +3,7 @@ import { Provider, ProviderKind, ProviderSettings } from '../types';
 const STORAGE_KEY = 'speakai_providers';
 const LEGACY_KEY = 'gemini_api_key';
 
-export const GEMINI_VOICES = ['Aoede', 'Kore', 'Puck', 'Charon', 'Fenrir'];
+export const GEMINI_VOICES = ['Aoede', 'Kore', 'Puck', 'Fenrir', 'Charon', 'Zephyr'];
 export const OPENAI_VOICES = ['marin', 'cedar', 'alloy', 'coral', 'shimmer', 'sage', 'verse', 'ash', 'ballad', 'echo'];
 
 export const KIND_LABELS: Record<ProviderKind, string> = {

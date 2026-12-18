@@ -76,6 +76,7 @@ export function speakText(text: string, rate = 0.95, onEnd?: () => void): void {
     if (voice) utter.voice = voice;
     utter.lang = voice?.lang || 'en-US';
     utter.rate = Math.max(0.5, Math.min(1.5, rate));
+    utter.volume = 1.0;
     if (onEnd) {
       utter.onend = () => onEnd();
       utter.onerror = () => onEnd();

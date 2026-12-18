@@ -21,6 +21,7 @@ export interface VoiceClient {
   sendAudioChunk(base64Pcm: string): void;
   sendTextMessage?(text: string): void;
   commitCurrentSpeech?(): void;
+  interruptSpeaking?(): void;
   setMuted?(muted: boolean): void;
   disconnect(): void;
 }

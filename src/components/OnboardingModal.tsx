@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   DailyGoalMinutes,
@@ -8,6 +8,13 @@ import {
 } from '../types';
 import { useLang } from '../i18n/store';
 import {
+  TUTOR_VOICE_PROFILES,
+  TutorVoiceProfile,
+  getTutorVoiceProfile,
+  previewTutorVoice,
+  stopVoicePreview,
+} from '../services/voice-preview';
+import {
   X,
   ChevronRight,
   ChevronLeft,
@@ -16,12 +23,18 @@ import {
   Clock,
   CalendarDays,
   Volume2,
+  Square,
+  Loader2,
   Sliders,
 } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
   initialProfile: OnboardingProfile;
+  voice?: string;
+  geminiApiKey?: string | null;
+  audioGain?: number;
+  onSelectVoice?: (voice: string) => void;
   onClose: () => void;
   onComplete: (profile: OnboardingProfile, startPlacementNow: boolean) => void;
 }
@@ -53,16 +66,13 @@ const BLOCKER_OPTIONS = [
   { id: 'fast_natives', vi: 'Nghe người bản xứ nói nhanh không kịp', en: 'Struggling with fast native speech' },
 ];
 
-const TUTOR_PRESETS = [
-  { name: 'Chloe', gender: 'female' as const, badgeVi: 'Thân thiện, chuẩn Mỹ', badgeEn: 'Warm, US accent' },
-  { name: 'Liam', gender: 'male' as const, badgeVi: 'Chuyên nghiệp, điềm đạm', badgeEn: 'Calm, executive style' },
-  { name: 'Emma', gender: 'female' as const, badgeVi: 'Sắc sảo, chuẩn phỏng vấn', badgeEn: 'Sharp interview coach' },
-  { name: 'Noah', gender: 'male' as const, badgeVi: 'Năng động, trò chuyện tự nhiên', badgeEn: 'Upbeat casual partner' },
-];
-
 export const OnboardingModal: React.FC<Props> = ({
   isOpen,
   initialProfile,
+  voice = 'Aoede',
+  geminiApiKey = null,
+  audioGain,
+  onSelectVoice,
   onClose,
   onComplete,
 }) => {
@@ -70,8 +80,60 @@ export const OnboardingModal: React.FC<Props> = ({
   const isVi = lang === 'vi';
   const [step, setStep] = useState(1);
   const [draft, setDraft] = useState<OnboardingProfile>(initialProfile);
+  const [selectedVoiceId, setSelectedVoiceId] = useState<string>(
+    () => getTutorVoiceProfile(voice || initialProfile.tutorName).id,
+  );
+  const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
+  const [previewState, setPreviewState] = useState<'idle' | 'loading' | 'playing'>('idle');
+  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || step !== 5) {
+      stopVoicePreview();
+      setPreviewVoiceId(null);
+      setPreviewState('idle');
+      setPreviewNotice(null);
+    }
+  }, [isOpen, step]);
+
+  useEffect(() => {
+    return () => {
+      stopVoicePreview();
+    };
+  }, []);
 
   if (!isOpen) return null;
+
+  const handleSelectTutorVoice = (profile: TutorVoiceProfile) => {
+    setSelectedVoiceId(profile.id);
+    setDraft((d) => ({ ...d, tutorName: profile.displayName, tutorGender: profile.gender }));
+    onSelectVoice?.(profile.id);
+  };
+
+  const handleTogglePreview = (profile: TutorVoiceProfile) => {
+    if (previewVoiceId === profile.id && previewState !== 'idle') {
+      stopVoicePreview();
+      setPreviewVoiceId(null);
+      setPreviewState('idle');
+      return;
+    }
+
+    setPreviewVoiceId(profile.id);
+    setPreviewNotice(null);
+    void previewTutorVoice({
+      voiceId: profile.id,
+      speechSpeed: draft.speechSpeed,
+      gain: audioGain,
+      geminiApiKey,
+      onStateChange: (st) => {
+        setPreviewState(st);
+        if (st === 'idle') {
+          setPreviewVoiceId((curr) => (curr === profile.id ? null : curr));
+        }
+      },
+      onNotice: (note) => setPreviewNotice(note),
+    });
+  };
 
   const toggleGoal = (id: string) => {
     setDraft((prev) => {
@@ -90,6 +152,8 @@ export const OnboardingModal: React.FC<Props> = ({
   };
 
   const finish = (startPlacementNow: boolean) => {
+    stopVoicePreview();
+    onSelectVoice?.(selectedVoiceId);
     onComplete({ ...draft, completed: true, updatedAtIso: new Date().toISOString() }, startPlacementNow);
   };
 
@@ -424,39 +488,100 @@ export const OnboardingModal: React.FC<Props> = ({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  {TUTOR_PRESETS.map((tutor) => {
-                    const active = draft.tutorName === tutor.name;
+                <div className="space-y-2">
+                  {TUTOR_VOICE_PROFILES.map((profile) => {
+                    const active = selectedVoiceId === profile.id;
+                    const isThisLoading = previewVoiceId === profile.id && previewState === 'loading';
+                    const isThisPlaying = previewVoiceId === profile.id && previewState === 'playing';
                     return (
-                      <button
-                        key={tutor.name}
-                        type="button"
-                        onClick={() => setDraft((d) => ({ ...d, tutorName: tutor.name, tutorGender: tutor.gender }))}
-                        className={`p-3 rounded-2xl border text-left transition ${
+                      <div
+                        key={profile.id}
+                        className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition ${
                           active
-                            ? 'bg-brand-soft border-brand text-brand'
+                            ? 'bg-brand-soft border-brand text-brand shadow-sm'
                             : 'bg-card hover:bg-cardMuted border-line text-ink'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-extrabold text-sm">{tutor.name}</span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cardMuted text-inkMuted">
-                            {tutor.gender === 'female' ? (isVi ? 'Nữ' : 'Female') : (isVi ? 'Nam' : 'Male')}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-inkMuted mt-1">{isVi ? tutor.badgeVi : tutor.badgeEn}</div>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTutorVoice(profile)}
+                          className="flex-1 min-w-0 text-left flex items-center gap-2.5"
+                        >
+                          <div
+                            className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition ${
+                              active
+                                ? 'bg-brand border-brand text-white'
+                                : 'bg-cardMuted border-line text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-extrabold text-sm text-ink truncate">
+                                {profile.displayName}
+                              </span>
+                              {profile.recommended && (
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-brand text-white shrink-0">
+                                  {isVi ? 'Khuyên dùng' : 'Top pick'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-inkMuted truncate mt-0.5">
+                              {isVi ? profile.traitsVi : profile.traitsEn}
+                            </div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePreview(profile)}
+                          aria-label={
+                            isThisPlaying
+                              ? `Dừng nghe thử ${profile.displayName}`
+                              : `Nghe thử giọng ${profile.displayName}`
+                          }
+                          className={`min-h-[34px] px-2.5 rounded-full border text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 transition active:scale-95 ${
+                            isThisPlaying || isThisLoading
+                              ? 'bg-brand text-white border-brand'
+                              : 'bg-cardMuted text-brand border-line hover:border-brand/50'
+                          }`}
+                        >
+                          {isThisLoading ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>{isVi ? 'Đang tải' : 'Loading'}</span>
+                            </>
+                          ) : isThisPlaying ? (
+                            <>
+                              <Square className="w-2.5 h-2.5 fill-current" />
+                              <span>{isVi ? 'Dừng' : 'Stop'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3.5 h-3.5" />
+                              <span>{isVi ? 'Nghe thử' : 'Preview'}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
+
+                {previewNotice && (
+                  <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 rounded-xl px-3 py-2 leading-snug">
+                    {previewNotice}
+                  </p>
+                )}
 
                 <div className="space-y-1.5">
                   <div className="text-xs font-bold text-inkBody flex items-center gap-1.5">
                     <Volume2 className="w-3.5 h-3.5 text-brand" />
                     {isVi ? 'Tốc độ nói của gia sư' : 'Tutor speaking speed'}
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {([0.85, 1.0, 1.15] as SpeechSpeed[]).map((spd) => (
+                  <div className="grid grid-cols-4 gap-2">
+                    {([0.8, 0.9, 1.0, 1.15] as SpeechSpeed[]).map((spd) => (
                       <button
                         key={spd}
                         type="button"
@@ -467,7 +592,7 @@ export const OnboardingModal: React.FC<Props> = ({
                             : 'bg-cardMuted text-inkBody border-line'
                         }`}
                       >
-                        {spd}x {spd === 0.85 ? (isVi ? '(Chậm rõ)' : '(Clear)') : spd === 1.0 ? (isVi ? '(Chuẩn)' : '(Normal)') : (isVi ? '(Nhanh)' : '(Fast)')}
+                        {spd}x
                       </button>
                     ))}
                   </div>

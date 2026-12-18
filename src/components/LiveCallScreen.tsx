@@ -17,6 +17,7 @@ import {
 } from '../services/level-support';
 import { TutorAvatar3D } from './PracticeHomeTab';
 import { speakEnglishTTS, unlockAudioSync } from '../utils/audio-unlock';
+import { AudioBoostSettings } from '../utils/audio-boost';
 import {
   Mic,
   MicOff,
@@ -30,6 +31,7 @@ import {
   Volume2,
   Send,
   CheckCircle2,
+  Hand,
 } from 'lucide-react';
 
 interface Props {
@@ -57,8 +59,11 @@ interface Props {
   translationProvider: Provider | null;
   error: string | null;
   notice: string | null;
+  audioBoost: AudioBoostSettings;
+  onUpdateAudioBoost: (next: AudioBoostSettings) => void;
   onToggleMute: () => void;
   onCommitSpeech?: () => void;
+  onInterruptAi?: () => void;
   onEndCall: () => void;
   onOpenApiKeyWizard: () => void;
 }
@@ -96,14 +101,18 @@ export const LiveCallScreen: React.FC<Props> = ({
   translationProvider,
   error,
   notice,
+  audioBoost,
+  onUpdateAudioBoost,
   onToggleMute,
   onCommitSpeech,
+  onInterruptAi,
   onEndCall,
   onOpenApiKeyWizard,
 }) => {
   const levelConfig = SUPPORT_LEVEL_CONFIGS[supportLevel];
   const [showTranslation, setShowTranslation] = useState<boolean>(levelConfig.autoShowViTranslation);
   const [showHintsSheet, setShowHintsSheet] = useState<boolean>(false);
+  const [showAudioPopup, setShowAudioPopup] = useState<boolean>(false);
   const [viTranslation, setViTranslation] = useState<string>('');
   const [translating, setTranslating] = useState<boolean>(false);
   const [dismissedCorrectionId, setDismissedCorrectionId] = useState<string | null>(null);
@@ -116,6 +125,7 @@ export const LiveCallScreen: React.FC<Props> = ({
   useEffect(() => {
     if (!isOpen) {
       setShowHintsSheet(false);
+      setShowAudioPopup(false);
       setAudioWarning(null);
       setDismissedCorrectionId(null);
     }
@@ -262,6 +272,22 @@ export const LiveCallScreen: React.FC<Props> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setShowAudioPopup((v) => !v)}
+              aria-label="Chỉnh âm lượng AI và loa ngoài"
+              title="Âm lượng AI & Loa ngoài"
+              className={`w-10 h-10 rounded-full flex items-center justify-center border transition active:scale-95 relative ${
+                showAudioPopup
+                  ? 'bg-brand text-white border-brand shadow-sm'
+                  : audioBoost.speakerphonePriority
+                  ? 'bg-brand-soft text-brand border-brand/30 shadow-sm'
+                  : 'bg-white/85 dark:bg-white/10 text-slate-700 dark:text-white border-slate-200 dark:border-white/15 shadow-sm'
+              }`}
+            >
+              <Volume2 className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleMute}
               aria-label={isMuted ? 'Bật micro' : 'Tắt micro'}
               className={`w-10 h-10 rounded-full flex items-center justify-center border transition active:scale-95 ${
@@ -283,6 +309,100 @@ export const LiveCallScreen: React.FC<Props> = ({
             </button>
           </div>
         </header>
+
+        {/* QUICK AUDIO BOOST & SPEAKERPHONE POPUP */}
+        <AnimatePresence>
+          {showAudioPopup && (
+            <motion.div
+              initial={{ opacity: 0, y: -8, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.98 }}
+              transition={{ duration: 0.16 }}
+              className="relative z-30 px-4 pt-1"
+            >
+              <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-white/15 p-3.5 shadow-fluently-lg space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Volume2 className="w-4 h-4 text-brand" />
+                    <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      Âm lượng AI
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-extrabold text-brand tabular-nums">
+                      {Math.round(audioBoost.aiVolumeGain * 100)}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAudioPopup(false)}
+                      aria-label="Đóng bảng âm lượng"
+                      className="w-6 h-6 rounded-full bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-300 flex items-center justify-center"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <input
+                    type="range"
+                    min={100}
+                    max={300}
+                    step={10}
+                    value={Math.round(audioBoost.aiVolumeGain * 100)}
+                    onChange={(e) =>
+                      onUpdateAudioBoost({
+                        ...audioBoost,
+                        aiVolumeGain: Number(e.target.value) / 100,
+                      })
+                    }
+                    aria-label="Âm lượng AI (100% – 300%)"
+                    className="w-full accent-brand cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[10px] font-semibold text-slate-400 tabular-nums">
+                    <span>100%</span>
+                    <span>180% (Khuyên dùng)</span>
+                    <span>300%</span>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug">
+                      Loa ngoài to rõ
+                    </p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                      Khuyên dùng khi không đeo tai nghe
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={audioBoost.speakerphonePriority}
+                    aria-label="Loa ngoài to rõ (Khuyên dùng khi không đeo tai nghe)"
+                    onClick={() =>
+                      onUpdateAudioBoost({
+                        ...audioBoost,
+                        speakerphonePriority: !audioBoost.speakerphonePriority,
+                      })
+                    }
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                      audioBoost.speakerphonePriority
+                        ? 'bg-brand'
+                        : 'bg-slate-300 dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                        audioBoost.speakerphonePriority ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* SUBTLE WARNING / AUDIO NOTICE LINE (ONLY WHEN NEEDED) */}
         {visibleWarning && (
@@ -325,8 +445,8 @@ export const LiveCallScreen: React.FC<Props> = ({
             </div>
           ) : (
             <>
-              {/* Live Voice Status Indicator */}
-              <div className="flex items-center gap-2">
+              {/* Live Voice Status Indicator + Interrupt/Speak Now button */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
                     isTalking
@@ -351,6 +471,17 @@ export const LiveCallScreen: React.FC<Props> = ({
                   )}
                   <span>{statusText}</span>
                 </span>
+
+                {isTalking && onInterruptAi && (
+                  <button
+                    type="button"
+                    onClick={onInterruptAi}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand text-white text-[11px] font-extrabold shadow-sm active:scale-95 transition"
+                  >
+                    <Hand className="w-3.5 h-3.5" />
+                    <span>Ngắt lời / Nói ngay</span>
+                  </button>
+                )}
               </div>
 
               {/* Previous AI sentence (softly faded above) */}

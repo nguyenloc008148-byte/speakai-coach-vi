@@ -139,12 +139,26 @@ export function unlockAudioSync(): boolean {
 
 /**
  * Picks the highest-quality English voice available on Android / iOS / Desktop.
+ * Optional `gender` hints selection towards matching female/male en-US voices.
  * Priority: Google US English -> en-US (Google/natural) -> en-US -> en-GB -> any en*.
  */
-export function getPreferredEnglishVoice(): SpeechSynthesisVoice | null {
+export function getPreferredEnglishVoice(gender?: 'female' | 'male'): SpeechSynthesisVoice | null {
   attachVoicesListener();
   const voices = refreshVoices();
   if (!voices.length) return null;
+
+  if (gender) {
+    const enUS = voices.filter((v) => /^en[-_]US/i.test(v.lang));
+    const enAny = voices.filter((v) => /^en/i.test(v.lang));
+    const femaleRe = /(female|samantha|ava|allison|aria|jenny|zira|victoria|karen|susan|linda|emma|chloe|maya|tessa|moira|veena|google us english)/i;
+    const maleRe = /(male|alex|daniel|david|mark|george|ryan|guy|andrew|christopher|eric|roger|steffan|fred|aaron|arthur|oliver|liam|noah)/i;
+    const matcher = gender === 'male' ? maleRe : femaleRe;
+
+    const genderMatch =
+      enUS.find((v) => matcher.test(v.name)) ||
+      enAny.find((v) => matcher.test(v.name));
+    if (genderMatch) return genderMatch;
+  }
 
   return (
     voices.find((v) => /google\s+us\s+english/i.test(v.name)) ||
@@ -161,6 +175,7 @@ export function getPreferredEnglishVoice(): SpeechSynthesisVoice | null {
 
 export interface SpeakOptions {
   rate?: number;
+  gender?: 'female' | 'male';
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (reason: string) => void;
@@ -186,13 +201,13 @@ export function speakEnglishTTS(text: string, options: SpeakOptions = {}): boole
     }
 
     const utter = new SpeechSynthesisUtterance(clean);
-    const voice = getPreferredEnglishVoice();
+    const voice = getPreferredEnglishVoice(options.gender);
     if (voice) {
       utter.voice = voice;
     }
     utter.lang = voice?.lang || 'en-US';
     utter.rate = Math.max(0.7, Math.min(1.3, options.rate ?? 0.98));
-    utter.volume = 1;
+    utter.volume = 1.0;
 
     let finished = false;
     let watchdog: number | null = null;

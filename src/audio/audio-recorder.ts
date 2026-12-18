@@ -4,7 +4,10 @@ export class AudioRecorder {
   private processor: ScriptProcessorNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private onDataCallback: ((base64Pcm: string) => void) | null = null;
+  private sampleRate = 16000;
   private muted = false;
+  private suspended = false;
+  private resumeInFlight: Promise<void> | null = null;
   public onVolumeChange: ((volume: number) => void) | null = null;
 
   setMuted(muted: boolean): void {
@@ -14,10 +17,15 @@ export class AudioRecorder {
     }
   }
 
-  async start(onData: (base64Pcm: string) => void, sampleRate = 16000): Promise<void> {
-    this.onDataCallback = onData;
-    this.muted = false;
-    this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)({
+  isMicSuspended(): boolean {
+    return this.suspended;
+  }
+
+  private async openCapturePipeline(): Promise<void> {
+    if (!this.onDataCallback) return;
+    const sampleRate = this.sampleRate;
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    this.audioContext = new AudioCtx({
       sampleRate,
     });
 
@@ -31,11 +39,17 @@ export class AudioRecorder {
       },
     });
 
+    // Guard if stop() or suspendMic() was called while getUserMedia was pending
+    if (!this.onDataCallback || this.suspended) {
+      this.releaseCapturePipeline();
+      return;
+    }
+
     this.source = this.audioContext.createMediaStreamSource(this.mediaStream);
     this.processor = this.audioContext.createScriptProcessor(2048, 1, 1);
 
     this.processor.onaudioprocess = (e) => {
-      if (this.muted) {
+      if (this.muted || this.suspended) {
         this.onVolumeChange?.(0);
         return;
       }
@@ -72,23 +86,83 @@ export class AudioRecorder {
     this.processor.connect(this.audioContext.destination);
   }
 
-  stop(): void {
-    if (this.processor && this.source) {
-      this.processor.disconnect();
-      this.source.disconnect();
+  private releaseCapturePipeline(): void {
+    if (this.processor) {
+      try {
+        this.processor.onaudioprocess = null;
+        this.processor.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    if (this.source) {
+      try {
+        this.source.disconnect();
+      } catch {
+        // ignore
+      }
     }
     if (this.mediaStream) {
-      this.mediaStream.getTracks().forEach((track) => track.stop());
+      this.mediaStream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      });
     }
     if (this.audioContext && this.audioContext.state !== 'closed') {
-      this.audioContext.close();
+      this.audioContext.close().catch(() => {});
     }
     this.audioContext = null;
     this.mediaStream = null;
     this.processor = null;
     this.source = null;
-    this.onDataCallback = null;
-    this.muted = false;
     this.onVolumeChange?.(0);
+  }
+
+  async start(onData: (base64Pcm: string) => void, sampleRate = 16000): Promise<void> {
+    this.onDataCallback = onData;
+    this.sampleRate = sampleRate;
+    this.muted = false;
+    this.suspended = false;
+    await this.openCapturePipeline();
+  }
+
+  /**
+   * Temporarily releases the microphone MediaStream tracks & capture AudioContext
+   * while AI is speaking (Android Chrome half-duplex speakerphone routing fix).
+   */
+  suspendMic(): void {
+    if (this.suspended) return;
+    this.suspended = true;
+    this.releaseCapturePipeline();
+  }
+
+  /**
+   * Re-acquires the microphone MediaStream after AI finishes speaking.
+   */
+  async resumeMic(): Promise<void> {
+    if (!this.onDataCallback) return;
+    if (!this.suspended && this.mediaStream) return;
+    this.suspended = false;
+    if (this.resumeInFlight) {
+      return this.resumeInFlight;
+    }
+    this.resumeInFlight = this.openCapturePipeline()
+      .catch((err) => {
+        console.warn('Could not resume microphone after AI turn:', err);
+      })
+      .finally(() => {
+        this.resumeInFlight = null;
+      });
+    return this.resumeInFlight;
+  }
+
+  stop(): void {
+    this.suspended = false;
+    this.onDataCallback = null;
+    this.releaseCapturePipeline();
+    this.muted = false;
   }
 }

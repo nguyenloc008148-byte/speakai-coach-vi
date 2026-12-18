@@ -55,8 +55,9 @@ export interface WordLookupResult {
 }
 
 const FAST_GEMINI_ASSIST_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.8-flash',
   'gemini-2.5-flash-lite',
 ];
 
@@ -280,7 +281,13 @@ function buildAssistPrompt(
 function pickGeminiAssistModels(provider: Provider): string[] {
   const configured = (provider.reportModel || '').trim().replace(/^models\//, '');
   const list: string[] = [];
-  if (configured && /flash/i.test(configured) && !/tts|native-audio|live/i.test(configured)) {
+  const isRetired = /^gemini-(2\.0|2\.5-flash$)/i.test(configured);
+  if (
+    configured &&
+    !isRetired &&
+    /flash/i.test(configured) &&
+    !/tts|native-audio|live/i.test(configured)
+  ) {
     list.push(configured);
   }
   for (const m of FAST_GEMINI_ASSIST_MODELS) {

@@ -8,7 +8,7 @@ const geminiProvider: Provider = {
   kind: 'gemini-live',
   baseUrl: 'https://generativelanguage.googleapis.com',
   model: 'gemini-2.5-flash-native-audio-latest',
-  reportModel: 'gemini-2.5-flash',
+  reportModel: 'gemini-3.5-flash-lite',
   keys: ['AIzaSyTestKey1', 'AIzaSyTestKey2'],
   keyIndex: 0,
 };
@@ -31,21 +31,21 @@ afterEach(() => {
 describe('model-router', () => {
   it('resolves deep chain starting with analytical models and falling back to flash', () => {
     const chain = resolveModelChain(geminiProvider, 'deep', 'AIzaSyTestKey1');
-    expect(chain).toContain('gemini-2.5-pro');
-    expect(chain).toContain('gemini-2.5-flash');
-    expect(chain).toContain('gemini-2.5-flash-lite');
+    expect(chain).toContain('gemini-4-hydrogen');
+    expect(chain).toContain('gemini-3.8-flash');
+    expect(chain).toContain('gemini-3.5-flash-lite');
     expect(chain.some((m) => m.includes('native-audio'))).toBe(false);
   });
 
   it('resolves fast chain starting with flash models only', () => {
     const chain = resolveModelChain(geminiProvider, 'fast', 'AIzaSyTestKey1');
-    expect(chain[0]).toBe('gemini-2.5-flash');
-    expect(chain).not.toContain('gemini-2.5-pro');
+    expect(chain[0]).toBe('gemini-3.5-flash-lite');
+    expect(chain).not.toContain('gemini-4-hydrogen');
   });
 
-  it('silently downgrades from deep (429) to fast fallback without crashing', async () => {
+  it('silently downgrades from deep (429/404) to fast fallback without crashing', async () => {
     const fetchMock = vi.fn(async (url: string) => {
-      if (url.includes('gemini-2.5-pro') || url.includes('gemini-3.8-flash')) {
+      if (url.includes('gemini-4-hydrogen') || url.includes('gemini-3.8-flash')) {
         return new Response('rate limited', { status: 429 });
       }
       return new Response(
@@ -69,12 +69,12 @@ describe('model-router', () => {
     const res = await callRoutedAI({
       tier: 'deep',
       prompt: 'Analyze transcript',
-      provider: { ...geminiProvider, reportModel: 'gemini-2.5-pro' },
+      provider: { ...geminiProvider, reportModel: 'gemini-4-hydrogen' },
       expectJson: true,
     });
 
     expect(res.text).toBe('{"ok":true}');
-    expect(res.modelUsed).toBe('gemini-2.5-flash');
+    expect(res.modelUsed).toBe('gemini-3.6-flash');
     expect(res.tierUsed).toBe('fast');
   });
 

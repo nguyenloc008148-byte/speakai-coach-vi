@@ -25,15 +25,17 @@ export interface RoutedPromptResult {
 }
 
 const GEMINI_FAST_CHAIN = [
-  'gemini-2.5-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.8-flash',
   'gemini-2.5-flash-lite',
-  'gemini-2.0-flash',
 ];
 
 const GEMINI_DEEP_CHAIN = [
-  'gemini-2.5-pro',
+  'gemini-4-hydrogen',
   'gemini-3.8-flash',
-  'gemini-2.5-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
   'gemini-2.5-flash-lite',
 ];
 
@@ -58,7 +60,8 @@ export function resolveModelChain(provider: Provider, tier: ModelTier, apiKey = 
   const chain: string[] = [];
 
   if (isGeminiProvider(provider, apiKey)) {
-    if (configured && !isAudioOnlyModel(configured)) {
+    const isRetired = /^gemini-(2\.0|2\.5-flash$|2\.5-pro$)/i.test(configured);
+    if (configured && !isRetired && !isAudioOnlyModel(configured)) {
       if (tier === 'deep' || /flash/i.test(configured)) {
         chain.push(configured);
       }
@@ -95,7 +98,7 @@ export function resolveModelChain(provider: Provider, tier: ModelTier, apiKey = 
 
 function classifyTierUsed(model: string, requested: ModelTier): ModelTier {
   if (requested === 'fast') return 'fast';
-  if (/pro|3\.8|70b|120b|gpt-4o(?!-mini)|deepseek/i.test(model)) return 'deep';
+  if (/hydrogen|neon|argon|carbon|pro|3\.8|70b|120b|gpt-4o(?!-mini)|deepseek/i.test(model)) return 'deep';
   return 'fast';
 }
 

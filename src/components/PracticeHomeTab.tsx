@@ -10,6 +10,7 @@ import {
 import { WeekDayStripItem } from '../services/gamification';
 import { CircularGoalRing } from './FluentlyEffects';
 import { INTERVIEW_PRESETS } from '../services/interview-presets';
+import { SkillStudioTab } from '../services/skills-studio';
 import {
   Flame,
   Play,
@@ -42,6 +43,7 @@ interface Props {
   onStartPlacement: () => void;
   onStartQuickCall: (role: CoachRole, customTopic?: string) => void;
   onOpenVocabularyMode: () => void;
+  onOpenSkillStudio: (tab: SkillStudioTab) => void;
 }
 
 export const TUTOR_CHARACTERS = [
@@ -191,6 +193,7 @@ export const PracticeHomeTab: React.FC<Props> = ({
   onStartPlacement,
   onStartQuickCall,
   onOpenVocabularyMode,
+  onOpenSkillStudio,
 }) => {
   const [showStreakSheet, setShowStreakSheet] = useState(false);
   const [showTutorSheet, setShowTutorSheet] = useState(false);
@@ -371,7 +374,31 @@ export const PracticeHomeTab: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Row 2: Compact pill chips */}
+        {/* Row 2: 3 Skills + Gemini Pro Analyzer (ultra-compact 4-tile row) */}
+        <div className="grid grid-cols-4 gap-2 pt-0.5">
+          {(
+            [
+              { tab: 'listening' as const, emoji: '🎧', label: 'Nghe' },
+              { tab: 'reading' as const, emoji: '📖', label: 'Đọc' },
+              { tab: 'writing' as const, emoji: '✍️', label: 'Viết' },
+              { tab: 'gemini_analyze' as const, emoji: '📊', label: 'Chấm Pro' },
+            ]
+          ).map((item) => (
+            <button
+              key={item.tab}
+              type="button"
+              onClick={() => onOpenSkillStudio(item.tab)}
+              className="fluently-card py-2.5 px-1.5 flex flex-col items-center justify-center gap-1 hover:border-brand/40 transition active:scale-95"
+            >
+              <span className="text-base leading-none">{item.emoji}</span>
+              <span className="text-[11px] font-extrabold text-ink whitespace-nowrap">
+                {item.label}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Row 3: Compact pill chips */}
         <div className="flex flex-wrap gap-2 pt-1">
           {QUICK_CHIPS.map((chip) => (
             <button

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speakai-coach-pwa-v11';
+const CACHE_NAME = 'speakai-coach-pwa-v12';
 const PRECACHE_URLS = [
   './',
   './index.html',

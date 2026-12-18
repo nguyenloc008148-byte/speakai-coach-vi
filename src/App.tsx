@@ -7,6 +7,8 @@ import { HistoryMeetingsTab } from './components/HistoryMeetingsTab';
 import { MoreSettingsTab } from './components/MoreSettingsTab';
 import { LiveCallScreen } from './components/LiveCallScreen';
 import { VocabularyMode } from './components/VocabularyMode';
+import { SkillsStudioModal } from './components/SkillsStudioModal';
+import { SkillStudioTab } from './services/skills-studio';
 import { ApiKeyWizardModal } from './components/ApiKeyWizardModal';
 import { PlacementModal, PendingAssessmentInput } from './components/PlacementModal';
 import { OnboardingModal } from './components/OnboardingModal';
@@ -176,6 +178,7 @@ export default function App() {
   // Modals
   const [isApiKeyWizardOpen, setIsApiKeyWizardOpen] = useState(false);
   const [isVocabModeOpen, setIsVocabModeOpen] = useState(false);
+  const [skillStudioTab, setSkillStudioTab] = useState<SkillStudioTab | null>(null);
   const [activeTargetWords, setActiveTargetWords] = useState<TargetWordItem[]>([]);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isPlacementOpen, setIsPlacementOpen] = useState(false);
@@ -880,6 +883,7 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
               onStartPlacement={() => launchPlacementTest(false)}
               onStartQuickCall={(targetRole, customTopic) => launchVoiceCall(targetRole, customTopic)}
               onOpenVocabularyMode={() => setIsVocabModeOpen(true)}
+              onOpenSkillStudio={(tab) => setSkillStudioTab(tab)}
             />
           )}
 
@@ -1009,6 +1013,25 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
         onClose={() => setIsVocabModeOpen(false)}
         onStartVocabCall={handleStartVocabCall}
         onOpenVocabNotebook={() => setActiveTab('more')}
+      />
+
+      {/* 3 SKILLS (LISTENING / READING / WRITING) & GEMINI PRO ANALYZER STUDIO */}
+      <SkillsStudioModal
+        isOpen={skillStudioTab !== null}
+        initialTab={skillStudioTab ?? 'listening'}
+        supportLevel={supportLevel}
+        provider={reportProvider}
+        fallbackProviders={settings.providers.filter(
+          (p) => p.id !== reportProvider?.id && p.keys && p.keys.length > 0,
+        )}
+        vocabCards={vocabCards}
+        onSaveVocabCard={addFlashcard}
+        onActivityComplete={(minutes) => recordActiveSeconds(minutes * 60)}
+        onOpenApiKeyWizard={() => {
+          setSkillStudioTab(null);
+          setIsApiKeyWizardOpen(true);
+        }}
+        onClose={() => setSkillStudioTab(null)}
       />
 
       {/* 2-STEP API KEY WIZARD MODAL */}

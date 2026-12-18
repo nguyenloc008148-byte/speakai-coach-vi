@@ -682,7 +682,10 @@ Include dayNumber 1 through 7.`;
 
   const key = cleanApiKey(provider.keys[provider.keyIndex % provider.keys.length] || provider.keys[0]);
   const model = provider.reportModel?.trim() || provider.model;
-  const safeModel = model.includes('native-audio') ? 'gemini-2.5-flash' : model;
+  const safeModel =
+    model.includes('native-audio') || /^gemini-(2\.0-flash|2\.5-flash)$/i.test(model)
+      ? 'gemini-3.5-flash-lite'
+      : model;
   const useGemini =
     provider.kind === 'gemini-live' ||
     /generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com/i.test(normalizeBaseUrl(provider.baseUrl)) ||

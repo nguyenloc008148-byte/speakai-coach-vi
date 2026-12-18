@@ -8,6 +8,7 @@ import {
   handleToolCall,
 } from './voice-client';
 import { normalizeBaseUrl, cleanApiKey, isGoogleApiKey } from './providers';
+import { buildGeminiThinkingConfig } from './model-router';
 import { t } from '../i18n/store';
 import { ProviderError, asProviderError, classifyHttpStatus } from './errors';
 import { getPreferredEnglishVoice } from '../utils/audio-unlock';
@@ -55,11 +56,10 @@ const CEREBRAS_FALLBACK_MODELS = [
 ];
 
 const GEMINI_REST_FALLBACK_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-2.0-flash',
-  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
   'gemini-3.6-flash',
+  'gemini-3.8-flash',
+  'gemini-2.5-flash-lite',
 ];
 
 const INLINE_COACHING_TAG_INSTRUCTION = `
@@ -411,10 +411,12 @@ export class BrowserChatVoiceClient implements VoiceClient {
         ? rawBase
         : 'https://generativelanguage.googleapis.com';
 
+    const stripped = (this.effectiveModel || '').replace(/^models\//, '');
+    const isRetired = /^gemini-(2\.0|2\.5-flash$|2\.5-pro$)/i.test(stripped);
     const initialModel =
-      !this.effectiveModel || /native-audio|live/i.test(this.effectiveModel)
-        ? 'gemini-2.5-flash'
-        : this.effectiveModel.replace(/^models\//, '');
+      !stripped || isRetired || /native-audio|live/i.test(stripped)
+        ? 'gemini-3.5-flash-lite'
+        : stripped;
 
     const candidates = Array.from(new Set([initialModel, ...GEMINI_REST_FALLBACK_MODELS]));
     const systemMsg = this.messages.find((m) => m.role === 'system')?.content || '';
@@ -427,14 +429,19 @@ export class BrowserChatVoiceClient implements VoiceClient {
 
     let lastStatus = 500;
     let lastErrMsg = '';
-    const payload = JSON.stringify({
-      ...(systemMsg ? { systemInstruction: { parts: [{ text: systemMsg }] } } : {}),
-      contents,
-      generationConfig: { temperature: 0.6, maxOutputTokens: 512 },
-    });
 
     for (const model of candidates) {
       if (this.stopped) return null;
+      const thinkingConfig = buildGeminiThinkingConfig(model, 'fast');
+      const payload = JSON.stringify({
+        ...(systemMsg ? { systemInstruction: { parts: [{ text: systemMsg }] } } : {}),
+        contents,
+        generationConfig: {
+          temperature: 0.6,
+          maxOutputTokens: 768,
+          ...(thinkingConfig ? { thinkingConfig } : {}),
+        },
+      });
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 25000);
       try {

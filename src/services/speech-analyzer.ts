@@ -120,8 +120,11 @@ Return ONLY valid JSON:
   const keys = options.provider.keys;
   const start = Math.min(Math.max(options.provider.keyIndex, 0), keys.length - 1);
   const base = normalizeBaseUrl(options.provider.baseUrl) || 'https://generativelanguage.googleapis.com';
-  const rawModel = options.provider.reportModel?.trim() || 'gemini-2.5-flash';
-  const safeModel = rawModel.includes('native-audio') ? 'gemini-2.5-flash' : rawModel;
+  const rawModel = options.provider.reportModel?.trim() || 'gemini-3.5-flash-lite';
+  const safeModel =
+    rawModel.includes('native-audio') || /^gemini-(2\.0-flash|2\.5-flash)$/i.test(rawModel)
+      ? 'gemini-3.5-flash-lite'
+      : rawModel;
 
   let lastStatus = 0;
 

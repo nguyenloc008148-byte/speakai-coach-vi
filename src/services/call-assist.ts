@@ -1,7 +1,7 @@
 import { CoachRole, Provider, SupportLevel } from '../types';
 import { cleanApiKey, isGoogleApiKey, normalizeBaseUrl } from './providers';
 import { sanitizeAiText } from '../utils/transcript-sanitizer';
-import { callRoutedAI } from './model-router';
+import { buildGeminiThinkingConfig, callRoutedAI } from './model-router';
 
 export interface CallAssistSuggestion {
   en: string;
@@ -309,30 +309,49 @@ async function callGeminiAssist(
       ? rawBase
       : 'https://generativelanguage.googleapis.com';
 
-  const payload = JSON.stringify({
-    contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: 480,
-      responseMimeType: 'application/json',
-    },
-  });
-
   let lastStatus = 500;
   let lastError = 'Không kết nối được Gemini.';
 
   for (const model of models) {
     if (signal.aborted) return { text: '', status: 0, error: 'Đã hủy yêu cầu.' };
+    const thinkingConfig = buildGeminiThinkingConfig(model, 'fast');
+    const payload = JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 1024,
+        responseMimeType: 'application/json',
+        ...(thinkingConfig ? { thinkingConfig } : {}),
+      },
+    });
     const url = /aiplatform\.googleapis\.com/i.test(base)
       ? `${base}/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
       : `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    const res = await fetch(url, {
+    let res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: payload,
       signal,
     });
+
+    if (
+      !res.ok &&
+      (res.status === 401 || res.status === 403) &&
+      /^AQ\./i.test(apiKey) &&
+      !/aiplatform\.googleapis\.com/i.test(base)
+    ) {
+      const vRes = await fetch(
+        `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+          signal,
+        },
+      );
+      if (vRes.ok) res = vRes;
+    }
 
     lastStatus = res.status;
     if (res.status === 429) {
@@ -452,7 +471,7 @@ export async function fetchCallAssist(
     options.interests || [],
   );
 
-  const timeoutMs = Math.max(2000, Math.min(10000, options.timeoutMs ?? 6000));
+  const timeoutMs = Math.max(4000, Math.min(22000, options.timeoutMs ?? 15000));
   const ctrl = new AbortController();
   const onExternalAbort = () => ctrl.abort();
   if (options.signal) {
@@ -552,7 +571,7 @@ export async function lookupWordInContext(options: {
     }
     options.signal.addEventListener('abort', onExternalAbort, { once: true });
   }
-  const timer = setTimeout(() => ctrl.abort(), 5000);
+  const timer = setTimeout(() => ctrl.abort(), 12000);
 
   try {
     for (const provider of candidates) {

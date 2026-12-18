@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { callRoutedAI, resolveModelChain } from './model-router';
+import { buildGeminiThinkingConfig, callRoutedAI, resolveModelChain } from './model-router';
 import { Provider } from '../types';
 
 const geminiProvider: Provider = {
@@ -101,5 +101,20 @@ describe('model-router', () => {
 
     expect(res.text).toBe('Groq fallback answer');
     expect(res.providerId).toBe('groq-1');
+  });
+
+  it('builds safe thinkingConfig per Gemini model generation to avoid slow MEDIUM default', () => {
+    expect(buildGeminiThinkingConfig('gemini-3.5-flash-lite', 'fast')).toEqual({
+      thinkingLevel: 'MINIMAL',
+    });
+    expect(buildGeminiThinkingConfig('gemini-3.8-flash', 'fast')).toEqual({
+      thinkingLevel: 'LOW',
+    });
+    expect(buildGeminiThinkingConfig('gemini-4-hydrogen', 'deep')).toEqual({
+      thinkingLevel: 'LOW',
+    });
+    expect(buildGeminiThinkingConfig('gemini-2.5-flash-lite', 'fast')).toEqual({
+      thinkingBudget: 0,
+    });
   });
 });

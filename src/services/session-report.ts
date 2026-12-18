@@ -169,7 +169,10 @@ function isRetryable(err: unknown): boolean {
 async function callGemini(baseUrl: string, model: string, apiKey: string, prompt: string): Promise<string> {
   const base = normalizeBaseUrl(baseUrl) || 'https://generativelanguage.googleapis.com';
   const cleanKey = cleanApiKey(apiKey);
-  const safeModel = model.includes('native-audio') ? 'gemini-2.5-flash' : model;
+  const safeModel =
+    model.includes('native-audio') || /^gemini-(2\.0-flash|2\.5-flash)$/i.test(model)
+      ? 'gemini-3.5-flash-lite'
+      : model;
   const payload = JSON.stringify({
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {

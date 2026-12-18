@@ -231,7 +231,10 @@ async function testGeminiKey(provider: Provider, apiKey: string): Promise<KeyTes
         }
       }
 
-      const restModel = /native-audio|live/i.test(targetModel) ? 'gemini-2.5-flash' : targetModel;
+      const restModel =
+        /native-audio|live/i.test(targetModel) || /^gemini-(2\.0-flash|2\.5-flash)$/i.test(targetModel)
+          ? 'gemini-3.5-flash-lite'
+          : targetModel;
       const glProbe = await probeGeminiGenerateContent(
         `${base}/v1beta/models/${encodeURIComponent(restModel)}:generateContent?key=${encodeURIComponent(apiKey)}`,
         apiKey,

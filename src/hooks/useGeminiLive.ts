@@ -158,7 +158,7 @@ function createVoiceClient(
             ...provider,
             kind: 'openai-chat',
             baseUrl: provider.baseUrl || 'https://generativelanguage.googleapis.com',
-            model: provider.reportModel || 'gemini-2.5-flash',
+            model: provider.reportModel || 'gemini-3.5-flash-lite',
           }
         : provider.kind === 'openai-realtime'
           ? {
@@ -993,7 +993,7 @@ export function useGeminiLive(
               ...provider,
               kind: 'openai-chat',
               baseUrl: 'https://generativelanguage.googleapis.com',
-              model: provider.reportModel || 'gemini-2.5-flash',
+              model: provider.reportModel || 'gemini-3.5-flash-lite',
             };
             setIsHandsFreeMode(true);
             setNotice('Đang chuyển sang chế độ thoại rảnh tay tự động...');
@@ -1047,7 +1047,7 @@ export function useGeminiLive(
             ...provider,
             kind: 'openai-chat',
             baseUrl: 'https://generativelanguage.googleapis.com',
-            model: provider.reportModel || 'gemini-2.5-flash',
+            model: provider.reportModel || 'gemini-3.5-flash-lite',
           };
           setIsHandsFreeMode(true);
           setNotice('Gemini Live tạm gián đoạn — đã tự động chuyển sang thoại rảnh tay.');

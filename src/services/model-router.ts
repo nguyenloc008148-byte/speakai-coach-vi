@@ -52,6 +52,32 @@ export function isGeminiProvider(provider: Provider, apiKey: string): boolean {
 }
 
 /**
+ * Returns the optimal REST `thinkingConfig` for a given Gemini model and tier.
+ * Gemini 3.x/4.x default to MEDIUM thinking which causes >6s latency on mobile;
+ * setting MINIMAL/LOW makes sidecar translation & suggestions return in ~0.8-1.5s.
+ */
+export function buildGeminiThinkingConfig(
+  model: string,
+  tier: ModelTier,
+): Record<string, unknown> | undefined {
+  const m = model.toLowerCase();
+  if (/^gemini-(3|4)/i.test(m)) {
+    if (tier === 'fast') {
+      // Gemini 3.8 Flash and Gemini 4 do not support MINIMAL; use LOW there
+      if (/gemini-3\.8|gemini-4/i.test(m)) {
+        return { thinkingLevel: 'LOW' };
+      }
+      return { thinkingLevel: 'MINIMAL' };
+    }
+    return { thinkingLevel: 'LOW' };
+  }
+  if (/^gemini-2\.5/i.test(m)) {
+    return tier === 'fast' ? { thinkingBudget: 0 } : { thinkingBudget: 1024 };
+  }
+  return undefined;
+}
+
+/**
  * Returns the ordered list of models to try for a provider & tier.
  * Guarantees graceful downgrade from `deep` -> `fast` on Free Tier 429/404.
  */
@@ -128,12 +154,14 @@ async function callGeminiModel(
     ? rawBase
     : 'https://generativelanguage.googleapis.com';
 
+  const thinkingConfig = buildGeminiThinkingConfig(model, options.tier);
   const bodyObj: Record<string, unknown> = {
     contents: [{ role: 'user', parts: [{ text: options.prompt }] }],
     generationConfig: {
       temperature: options.temperature ?? (options.tier === 'deep' ? 0.25 : 0.35),
       ...(options.maxOutputTokens ? { maxOutputTokens: options.maxOutputTokens } : {}),
       ...(options.expectJson ? { responseMimeType: 'application/json' } : {}),
+      ...(thinkingConfig ? { thinkingConfig } : {}),
     },
   };
 

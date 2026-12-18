@@ -332,7 +332,10 @@ Provide exactly 3 topStrengths and 3 topWeaknesses.`;
   const keys = provider.keys;
   const start = Math.min(Math.max(provider.keyIndex, 0), keys.length - 1);
   const model = provider.reportModel?.trim() || provider.model;
-  const safeModel = model.includes('native-audio') ? 'gemini-2.5-flash' : model;
+  const safeModel =
+    model.includes('native-audio') || /^gemini-(2\.0-flash|2\.5-flash)$/i.test(model)
+      ? 'gemini-3.5-flash-lite'
+      : model;
 
   for (let i = 0; i < keys.length; i++) {
     const idx = (start + i) % keys.length;

@@ -388,8 +388,13 @@ export function sanitizeProvider(provider: Provider): Provider {
     if (googleKeys.length > 0) {
       keys = googleKeys;
     }
-    if (kind === 'openai-chat' && /native-audio|live/i.test(model)) {
-      model = 'gemini-2.5-flash';
+    if (kind === 'openai-chat' && (/native-audio|live/i.test(model) || /^gemini-(2\.0-flash|2\.5-flash)$/i.test(model))) {
+      model = 'gemini-3.5-flash-lite';
+    }
+    if (reportModel && /^gemini-(2\.0-flash|2\.5-flash)$/i.test(reportModel)) {
+      reportModel = 'gemini-3.5-flash-lite';
+    } else if (reportModel && /^gemini-2\.5-pro$/i.test(reportModel)) {
+      reportModel = 'gemini-4-hydrogen';
     }
   }
 

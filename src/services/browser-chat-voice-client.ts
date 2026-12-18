@@ -10,6 +10,7 @@ import {
 import { normalizeBaseUrl, cleanApiKey, isGoogleApiKey } from './providers';
 import { t } from '../i18n/store';
 import { ProviderError, asProviderError, classifyHttpStatus } from './errors';
+import { getPreferredEnglishVoice } from '../utils/audio-unlock';
 
 interface ChatToolCall {
   id: string;
@@ -24,10 +25,11 @@ interface ChatMessage {
   tool_call_id?: string;
 }
 
-const SILENCE_COMMIT_MS = 1500;
+const SILENCE_COMMIT_MS = 2000;
+const LISTEN_AFTER_TTS_DELAY_MS = 300;
 const MAX_TOOL_HOPS = 4;
 const GREETING_PROMPT =
-  '(The speaking session has just begun. Greet the student warmly in English with one short sentence and one simple question.)';
+  '(The speaking session has just begun. Greet the student warmly in English with one short sentence and ask your opening question.)';
 
 const OPENROUTER_FALLBACK_MODELS = [
   'openrouter/free',
@@ -90,7 +92,11 @@ export class BrowserChatVoiceClient implements VoiceClient {
   private toolsDisabled = false;
 
   private utterance = '';
+  private interimUtterance = '';
   private silenceTimer: number | null = null;
+  private listenDelayTimer: number | null = null;
+  private micDecayTimer: number | null = null;
+  private ttsWatchdogTimer: number | null = null;
 
   private queue: Promise<void> = Promise.resolve();
 
@@ -122,22 +128,74 @@ export class BrowserChatVoiceClient implements VoiceClient {
 
   setMuted(muted: boolean) {
     this.muted = muted;
+    if (this.listenDelayTimer !== null) {
+      clearTimeout(this.listenDelayTimer);
+      this.listenDelayTimer = null;
+    }
     if (!this.recognition || this.stopped) return;
     if (muted) {
       this.wantRunning = false;
+      this.callbacks.onListeningChange?.(false);
+      this.callbacks.onMicActivity?.(0);
       try {
         this.recognition.stop();
       } catch {
         // ignore
       }
-    } else if (!this.textOnly) {
-      this.wantRunning = true;
+    } else if (!this.textOnly && !this.speaking) {
+      this.startListeningNow();
+    }
+  }
+
+  /**
+   * Immediately submits whatever the user has spoken so far (helpful in noisy environments).
+   */
+  commitCurrentSpeech() {
+    if (this.silenceTimer !== null) {
+      clearTimeout(this.silenceTimer);
+      this.silenceTimer = null;
+    }
+    this.commitUtterance();
+  }
+
+  private pauseListeningForAI() {
+    if (this.listenDelayTimer !== null) {
+      clearTimeout(this.listenDelayTimer);
+      this.listenDelayTimer = null;
+    }
+    this.wantRunning = false;
+    this.callbacks.onListeningChange?.(false);
+    this.callbacks.onMicActivity?.(0);
+    if (this.recognition) {
       try {
-        this.recognition.start();
+        this.recognition.stop();
       } catch {
         // ignore
       }
     }
+  }
+
+  private startListeningNow() {
+    if (this.stopped || this.muted || this.textOnly || this.speaking || !this.recognition) return;
+    this.wantRunning = true;
+    try {
+      this.recognition.start();
+      this.callbacks.onListeningChange?.(true);
+    } catch {
+      // Recognition may already be active
+      this.callbacks.onListeningChange?.(true);
+    }
+  }
+
+  private scheduleAutoListenAfterTTS() {
+    if (this.stopped || this.muted || this.textOnly || !this.recognition) return;
+    if (this.listenDelayTimer !== null) {
+      clearTimeout(this.listenDelayTimer);
+    }
+    this.listenDelayTimer = window.setTimeout(() => {
+      this.listenDelayTimer = null;
+      this.startListeningNow();
+    }, LISTEN_AFTER_TTS_DELAY_MS);
   }
 
   connect() {
@@ -161,14 +219,28 @@ export class BrowserChatVoiceClient implements VoiceClient {
         this.recognition.interimResults = true;
 
         this.recognition.onresult = (event: any) => {
-          if (this.stopped || this.muted) return;
+          if (this.stopped || this.muted || this.speaking) return;
+          let interim = '';
           for (let i = event.resultIndex; i < event.results.length; i++) {
             const result = event.results[i];
             if (result.isFinal) {
-              this.utterance += result[0].transcript;
+              this.utterance = `${this.utterance} ${result[0].transcript}`.trim();
+            } else {
+              interim += result[0].transcript;
             }
           }
-          this.resetSilenceTimer();
+          this.interimUtterance = interim.trim();
+          const liveCombined = `${this.utterance} ${this.interimUtterance}`.trim();
+          if (liveCombined) {
+            this.callbacks.onTranscript('user', liveCombined, false);
+            this.callbacks.onMicActivity?.(0.45);
+            if (this.micDecayTimer !== null) clearTimeout(this.micDecayTimer);
+            this.micDecayTimer = window.setTimeout(() => {
+              this.micDecayTimer = null;
+              this.callbacks.onMicActivity?.(0.08);
+            }, 450);
+            this.resetSilenceTimer();
+          }
         };
 
         this.recognition.onerror = (event: any) => {
@@ -177,20 +249,25 @@ export class BrowserChatVoiceClient implements VoiceClient {
           if (code === 'not-allowed' || code === 'service-not-allowed') {
             this.textOnly = true;
             this.wantRunning = false;
+            this.callbacks.onListeningChange?.(false);
             this.callbacks.onNotice?.(t('notice.micDeniedFallback'));
           }
         };
 
         this.recognition.onend = () => {
-          if (this.stopped || !this.wantRunning || this.muted || this.textOnly) return;
+          if (this.stopped || !this.wantRunning || this.muted || this.textOnly || this.speaking) {
+            this.callbacks.onListeningChange?.(false);
+            return;
+          }
           window.setTimeout(() => {
-            if (this.stopped || !this.wantRunning || this.muted || this.textOnly || !this.recognition) return;
+            if (this.stopped || !this.wantRunning || this.muted || this.textOnly || this.speaking || !this.recognition) return;
             try {
               this.recognition.start();
+              this.callbacks.onListeningChange?.(true);
             } catch {
               // already started
             }
-          }, 200);
+          }, 250);
         };
       } catch {
         this.textOnly = true;
@@ -218,14 +295,6 @@ export class BrowserChatVoiceClient implements VoiceClient {
   private markReadyAndStartRecognition() {
     if (this.setupCompleted || this.stopped) return;
     this.setupCompleted = true;
-    if (!this.textOnly && this.recognition) {
-      this.wantRunning = true;
-      try {
-        this.recognition.start();
-      } catch {
-        // ignore double-start
-      }
-    }
     this.callbacks.onSetupComplete();
   }
 
@@ -264,10 +333,12 @@ export class BrowserChatVoiceClient implements VoiceClient {
   }
 
   private commitUtterance() {
-    const text = this.utterance.trim();
+    const text = `${this.utterance} ${this.interimUtterance}`.trim();
     this.utterance = '';
+    this.interimUtterance = '';
     if (!text || this.stopped) return;
 
+    this.pauseListeningForAI();
     if (this.speaking) {
       this.stopSpeaking(); // barge-in: cut the coach off
     }
@@ -606,6 +677,8 @@ export class BrowserChatVoiceClient implements VoiceClient {
   }
 
   private pickVoice(): SpeechSynthesisVoice | null {
+    const preferred = getPreferredEnglishVoice();
+    if (preferred) return preferred;
     const voices = this.cachedVoices.length ? this.cachedVoices : window.speechSynthesis.getVoices();
     return (
       voices.find((v) => /^en[-_]US/i.test(v.lang)) ||
@@ -615,44 +688,99 @@ export class BrowserChatVoiceClient implements VoiceClient {
     );
   }
 
-  private speak(text: string) {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || this.stopped) return;
+  private clearTtsWatchdog() {
+    if (this.ttsWatchdogTimer !== null) {
+      clearTimeout(this.ttsWatchdogTimer);
+      this.ttsWatchdogTimer = null;
+    }
+  }
 
+  private speak(text: string) {
+    if (this.stopped) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      this.callbacks.onNotice?.('Không phát được giọng nói — kiểm tra âm lượng điện thoại hoặc API Key.');
+      this.scheduleAutoListenAfterTTS();
+      return;
+    }
+
+    this.pauseListeningForAI();
     this.stopSpeaking();
     const gen = ++this.speakGen;
     const sentences = (text.match(/[^.!?]+[.!?]*/g) || [text])
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
-    if (sentences.length === 0) return;
+    if (sentences.length === 0) {
+      this.scheduleAutoListenAfterTTS();
+      return;
+    }
 
     this.speaking = true;
     this.callbacks.onTalkingChange?.(true);
 
     let index = 0;
+    const finishSpeaking = () => {
+      this.clearTtsWatchdog();
+      if (gen !== this.speakGen || this.stopped) return;
+      this.speaking = false;
+      this.callbacks.onTalkingChange?.(false);
+      // Wait 300ms after TTS finishes, then auto-open mic for hands-free loop
+      this.scheduleAutoListenAfterTTS();
+    };
+
     const speakNext = () => {
+      this.clearTtsWatchdog();
       if (gen !== this.speakGen || this.stopped) return;
       if (index >= sentences.length) {
-        this.speaking = false;
-        this.callbacks.onTalkingChange?.(false);
+        finishSpeaking();
         return;
       }
-      const utter = new SpeechSynthesisUtterance(sentences[index++]);
+      const sentence = sentences[index++];
+      const utter = new SpeechSynthesisUtterance(sentence);
       const voice = this.pickVoice();
       if (voice) utter.voice = voice;
       utter.lang = voice?.lang || 'en-US';
       utter.rate = Math.max(0.75, Math.min(1.25, this.promptOptions?.speechSpeed ?? 1.0));
-      utter.onend = () => speakNext();
-      utter.onerror = () => speakNext();
-      window.speechSynthesis.speak(utter);
+      utter.volume = 1;
+
+      let handled = false;
+      const advance = (errored = false) => {
+        if (handled || gen !== this.speakGen || this.stopped) return;
+        handled = true;
+        this.clearTtsWatchdog();
+        if (errored) {
+          this.callbacks.onNotice?.('Không phát được giọng nói — kiểm tra âm lượng điện thoại hoặc API Key.');
+        }
+        speakNext();
+      };
+
+      utter.onend = () => advance(false);
+      utter.onerror = (ev: any) => {
+        const code = ev?.error;
+        advance(code !== 'canceled' && code !== 'interrupted');
+      };
+
+      // Safety watchdog in case Android Chrome stalls onend
+      const timeoutMs = Math.max(6500, Math.min(25000, sentence.length * 115 + 4000));
+      this.ttsWatchdogTimer = window.setTimeout(() => advance(false), timeoutMs);
+
+      try {
+        if (typeof window.speechSynthesis.resume === 'function') {
+          window.speechSynthesis.resume();
+        }
+        window.speechSynthesis.speak(utter);
+      } catch {
+        advance(true);
+      }
     };
 
     window.setTimeout(() => {
       if (gen === this.speakGen) speakNext();
-    }, 50);
+    }, 40);
   }
 
   private stopSpeaking() {
     this.speakGen += 1;
+    this.clearTtsWatchdog();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -669,6 +797,15 @@ export class BrowserChatVoiceClient implements VoiceClient {
       clearTimeout(this.silenceTimer);
       this.silenceTimer = null;
     }
+    if (this.listenDelayTimer !== null) {
+      clearTimeout(this.listenDelayTimer);
+      this.listenDelayTimer = null;
+    }
+    if (this.micDecayTimer !== null) {
+      clearTimeout(this.micDecayTimer);
+      this.micDecayTimer = null;
+    }
+    this.clearTtsWatchdog();
     if (this.recognition) {
       try {
         this.recognition.stop();
@@ -678,5 +815,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
       this.recognition = null;
     }
     this.stopSpeaking();
+    this.callbacks.onListeningChange?.(false);
+    this.callbacks.onMicActivity?.(0);
   }
 }

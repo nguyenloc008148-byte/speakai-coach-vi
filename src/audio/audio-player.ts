@@ -1,5 +1,8 @@
+import { getSharedAudioContext, unlockAudioSync } from '../utils/audio-unlock';
+
 export class AudioPlayer {
   private audioContext: AudioContext | null = null;
+  private ownsContext = false;
   private scheduledTime = 0;
   private activeSources: AudioBufferSourceNode[] = [];
   private playbackRate = 1.0;
@@ -17,11 +20,22 @@ export class AudioPlayer {
 
   private initContext() {
     if (typeof window === 'undefined') return;
+    const shared = getSharedAudioContext();
+    if (shared && shared.state !== 'closed') {
+      this.audioContext = shared;
+      this.ownsContext = false;
+      return;
+    }
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
-    this.audioContext = new AudioCtx({
-      sampleRate: 24000,
-    });
+    try {
+      this.audioContext = new AudioCtx({
+        sampleRate: 24000,
+      });
+    } catch {
+      this.audioContext = new AudioCtx();
+    }
+    this.ownsContext = true;
   }
 
   /**
@@ -29,14 +43,15 @@ export class AudioPlayer {
    * on Android Chrome and iOS Safari before async WebSocket audio arrives.
    */
   async unlock(): Promise<boolean> {
-    if (!this.audioContext) this.initContext();
+    unlockAudioSync();
+    if (!this.audioContext || this.audioContext.state === 'closed') this.initContext();
     if (!this.audioContext) return false;
     try {
       if (this.audioContext.state === 'suspended') {
         await this.audioContext.resume();
       }
       // Play a 1-sample silent buffer to firmly unlock mobile audio routing
-      const silent = this.audioContext.createBuffer(1, 1, 24000);
+      const silent = this.audioContext.createBuffer(1, 1, this.audioContext.sampleRate || 24000);
       const src = this.audioContext.createBufferSource();
       src.buffer = silent;
       src.connect(this.audioContext.destination);
@@ -122,7 +137,7 @@ export class AudioPlayer {
 
   close() {
     this.stopAll();
-    if (this.audioContext && this.audioContext.state !== 'closed') {
+    if (this.ownsContext && this.audioContext && this.audioContext.state !== 'closed') {
       this.audioContext.close().catch(() => {});
     }
     this.audioContext = null;

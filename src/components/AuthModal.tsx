@@ -143,18 +143,18 @@ export const AuthModal: React.FC<Props> = ({
                     : 'Merge your local streak, roadmap, history & flashcards into your Cloud account?'}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={onConfirmMergeGuestToCloud}
-                  className="fluently-btn-primary flex-1 py-2.5 text-xs"
+                  className="fluently-btn-primary flex-1 py-2.5 px-3 text-xs whitespace-nowrap"
                 >
-                  {isVi ? 'Gộp dữ liệu lên Cloud' : 'Merge to Cloud'}
+                  {isVi ? 'Gộp lên Cloud' : 'Merge to Cloud'}
                 </button>
                 <button
                   type="button"
                   onClick={onSkipGuestMerge}
-                  className="fluently-btn-secondary px-3 py-2.5 text-xs"
+                  className="fluently-btn-secondary px-3 py-2.5 text-xs whitespace-nowrap"
                 >
                   {isVi ? 'Dùng bản Cloud' : 'Use Cloud Only'}
                 </button>

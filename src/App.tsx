@@ -7,11 +7,12 @@ import { HistoryMeetingsTab } from './components/HistoryMeetingsTab';
 import { MoreSettingsTab } from './components/MoreSettingsTab';
 import { LiveCallScreen } from './components/LiveCallScreen';
 import { ApiKeyWizardModal } from './components/ApiKeyWizardModal';
-import { PlacementModal } from './components/PlacementModal';
+import { PlacementModal, PendingAssessmentInput } from './components/PlacementModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { AuthModal } from './components/AuthModal';
 import { SessionSummaryModal } from './components/SessionSummaryModal';
 import { ConfettiBurst } from './components/FluentlyEffects';
+import { unlockAudioSync } from './utils/audio-unlock';
 import {
   AppTab,
   AuthUserProfile,
@@ -136,7 +137,6 @@ export default function App() {
   const [settings, setSettings] = useState<ProviderSettings>(loadProviderSettings);
   const [role, setRole] = useState<CoachRole>('friendly_chat');
   const [voice, setVoice] = useState<string>(loadInitialVoice);
-  const [activeModeLabel, setActiveModeLabel] = useState<string>('Gia sư 1-1');
   const [interviewConfig, setInterviewConfig] = useState<InterviewConfig>(loadInterviewConfig);
 
   // Learning, Onboarding, Gamification & Level-Support State
@@ -163,6 +163,7 @@ export default function App() {
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isPlacementOpen, setIsPlacementOpen] = useState(false);
   const [isReassessmentMode, setIsReassessmentMode] = useState(false);
+  const [pendingAssessmentEval, setPendingAssessmentEval] = useState<PendingAssessmentInput | null>(null);
 
   // Pending action if user tried to call/test without an API key
   const pendingActionRef = useRef<null | (() => void)>(null);
@@ -245,14 +246,18 @@ export default function App() {
   const {
     phase,
     sessionMode,
+    callMode,
     isConnected,
     error,
     notice,
     isTalking,
+    isListening,
+    isHandsFreeMode,
     isProcessing,
     isPaused,
     isMuted,
     toggleMute,
+    commitCurrentSpeech,
     micVolume,
     aiVolume,
     vocabCards,
@@ -266,6 +271,7 @@ export default function App() {
     feedbackLogs,
     transcript,
     sessionSeconds,
+    sessionSpokenSeconds,
     stats,
     showSummary,
     setShowSummary,
@@ -534,10 +540,12 @@ export default function App() {
 
   // Start a voice call with automatic API Key Wizard guard
   const launchVoiceCall = (targetRole: CoachRole, customTopic?: string) => {
+    // Synchronously unlock Android Chrome AudioContext & SpeechSynthesis inside click gesture
+    unlockAudioSync();
+
     const startNow = () => {
       setRole(targetRole);
       const label = customTopic || MODE_LABELS[targetRole] || 'Gia sư AI';
-      setActiveModeLabel(label);
 
       const interestsList = [...onboarding.interests, onboarding.customInterest].filter(Boolean).join(', ');
       const recentMistakeNote =
@@ -554,6 +562,7 @@ export default function App() {
       }
 
       startSession(targetRole, voice, prompt, label, 'voice', {
+        callMode: 'practice',
         vietnameseHints: supportLevel !== 'advanced',
         speechSpeed: onboarding.speechSpeed,
         interviewConfig: targetRole === 'job_interview' ? interviewConfig : undefined,
@@ -569,16 +578,49 @@ export default function App() {
   };
 
   const launchPlacementTest = (reassessment = false) => {
-    const openNow = () => {
-      setIsReassessmentMode(reassessment);
-      setIsPlacementOpen(true);
+    setPendingAssessmentEval(null);
+    setIsReassessmentMode(reassessment);
+    setIsPlacementOpen(true);
+  };
+
+  const launchAssessmentCall = () => {
+    // Synchronously unlock audio on Android Chrome inside "Bắt đầu cuộc gọi" click
+    unlockAudioSync();
+
+    const startAssessmentNow = () => {
+      setIsPlacementOpen(false);
+      setRole('friendly_chat');
+
+      const assessmentPrompt = `You are ${onboarding.tutorName}, a warm Fluently-style AI English Speaking Assessor conducting a natural 3-minute voice level assessment call.
+Lead 4 to 5 seamless, friendly conversational turns WITHOUT mentioning parts, steps, or exams:
+1. Warmly greet the learner as ${onboarding.tutorName} and ask a simple icebreaker about their name and what they currently do or study.
+2. Ask about their hobbies or what they enjoy doing in their free time.
+3. Ask one open-ended follow-up question inviting them to share a short story or opinion so you can hear how they connect ideas.
+4. Gently invite them to roleplay a brief workplace or everyday situation (for example, politely explaining their workload when a manager asks for an urgent extra task).
+5. Thank them warmly and let them know they can end the call whenever they are ready to see their level report.
+Keep every spoken turn concise (1-2 natural sentences), speak first immediately with a warm greeting, and silently invoke 'flag_grammar_mistake' when you hear clear grammar or phrasing mistakes.`;
+
+      startSession('friendly_chat', voice, assessmentPrompt, 'Kiểm tra trình độ', 'voice', {
+        callMode: 'assessment',
+        vietnameseHints: supportLevel !== 'advanced',
+        speechSpeed: onboarding.speechSpeed,
+        onAssessmentEnd: (payload) => {
+          if (payload.spokenSeconds > 0) {
+            recordActiveSeconds(payload.spokenSeconds);
+          }
+          setPendingAssessmentEval(payload);
+          setIsPlacementOpen(true);
+        },
+      });
     };
+
     if (!hasApiKey) {
-      pendingActionRef.current = openNow;
+      setIsPlacementOpen(false);
+      pendingActionRef.current = startAssessmentNow;
       setIsApiKeyWizardOpen(true);
       return;
     }
-    openNow();
+    startAssessmentNow();
   };
 
   const handleCompleteOnboarding = (profile: OnboardingProfile, startPlacementNow: boolean) => {
@@ -827,14 +869,17 @@ export default function App() {
       {/* FULL-SCREEN LIVE CALL SCREEN */}
       <LiveCallScreen
         isOpen={isCallActive}
+        mode={callMode}
         phase={phase}
         role={role}
-        modeLabel={activeModeLabel}
         tutorName={onboarding.tutorName}
         sessionSeconds={sessionSeconds}
+        sessionSpokenSeconds={sessionSpokenSeconds}
         todayActiveMinutes={todayActiveMinutes}
         dailyGoalMinutes={dailyGoalMinutes}
         isTalking={isTalking}
+        isListening={isListening}
+        isHandsFreeMode={isHandsFreeMode}
         isProcessing={isProcessing}
         isMuted={isMuted}
         micVolume={micVolume}
@@ -848,6 +893,7 @@ export default function App() {
         error={error}
         notice={notice}
         onToggleMute={toggleMute}
+        onCommitSpeech={commitCurrentSpeech}
         onEndCall={endSession}
         onOpenApiKeyWizard={() => {
           endSession();
@@ -891,17 +937,22 @@ export default function App() {
         onCompleteRetryDrill={handleCompleteRetryDrill}
       />
 
-      {/* PLACEMENT TEST MODAL */}
+      {/* PLACEMENT TEST MODAL (BRIEFING + EVALUATING + REPORT) */}
       <PlacementModal
         isOpen={isPlacementOpen}
-        onClose={() => setIsPlacementOpen(false)}
+        onClose={() => {
+          setIsPlacementOpen(false);
+          setPendingAssessmentEval(null);
+        }}
         onSkipForLater={() => savePlacementSkipped(true)}
         provider={reportProvider}
         isReassessment={isReassessmentMode}
         existingReport={!isReassessmentMode ? placements[0] || null : null}
+        pendingEvaluation={pendingAssessmentEval}
+        onClearPendingEvaluation={() => setPendingAssessmentEval(null)}
         tutorName={onboarding.tutorName}
+        onStartAssessmentCall={launchAssessmentCall}
         onComplete={handlePlacementComplete}
-        onRecordActiveSeconds={recordActiveSeconds}
         onOpenRoadmapCreator={() => {
           setIsPlacementOpen(false);
           setActiveTab('progress');

@@ -1,4 +1,5 @@
 import { VocabCard } from '../types';
+import { getPreferredEnglishVoice } from './audio-unlock';
 
 export function csvEscape(value: string): string {
   return `"${String(value).replace(/"/g, '""')}"`;
@@ -67,8 +68,13 @@ export function speakText(text: string, rate = 0.95, onEnd?: () => void): void {
   }
   try {
     window.speechSynthesis.cancel();
+    if (typeof window.speechSynthesis.resume === 'function') {
+      window.speechSynthesis.resume();
+    }
     const utter = new SpeechSynthesisUtterance(text.trim());
-    utter.lang = 'en-US';
+    const voice = getPreferredEnglishVoice();
+    if (voice) utter.voice = voice;
+    utter.lang = voice?.lang || 'en-US';
     utter.rate = Math.max(0.5, Math.min(1.5, rate));
     if (onEnd) {
       utter.onend = () => onEnd();

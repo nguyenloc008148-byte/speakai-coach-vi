@@ -509,12 +509,12 @@ export const OnboardingModal: React.FC<Props> = ({
         </div>
 
         {/* Footer Controls */}
-        <div className="px-5 py-4 border-t border-line bg-cardMuted/50 flex items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-4 border-t border-line bg-cardMuted/50 flex items-center justify-between gap-2">
           {step > 1 ? (
             <button
               type="button"
               onClick={() => setStep((s) => s - 1)}
-              className="fluently-btn-secondary px-4 py-2.5 text-xs"
+              className="fluently-btn-secondary px-3.5 py-2.5 text-xs whitespace-nowrap shrink-0"
             >
               <ChevronLeft className="w-4 h-4" />
               {isVi ? 'Quay lại' : 'Back'}
@@ -523,7 +523,7 @@ export const OnboardingModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={onClose}
-              className="text-xs font-semibold text-inkMuted hover:text-ink px-2 py-2"
+              className="text-xs font-semibold text-inkMuted hover:text-ink px-2 py-2 whitespace-nowrap shrink-0"
             >
               {isVi ? 'Để sau' : 'Skip'}
             </button>
@@ -533,26 +533,26 @@ export const OnboardingModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setStep((s) => s + 1)}
-              className="fluently-btn-primary px-6 py-2.5 text-sm"
+              className="fluently-btn-primary px-6 py-2.5 text-sm whitespace-nowrap shrink-0"
             >
               {isVi ? 'Tiếp tục' : 'Continue'}
               <ChevronRight className="w-4 h-4" />
             </button>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={() => finish(false)}
-                className="fluently-btn-secondary px-3.5 py-2.5 text-xs"
+                className="fluently-btn-secondary px-3 py-2.5 text-xs whitespace-nowrap shrink-0"
               >
-                {isVi ? 'Vào học ngay' : 'Go to Home'}
+                {isVi ? 'Vào học' : 'Home'}
               </button>
               <button
                 type="button"
                 onClick={() => finish(true)}
-                className="fluently-btn-primary px-5 py-2.5 text-xs sm:text-sm"
+                className="fluently-btn-primary px-3.5 sm:px-5 py-2.5 text-xs sm:text-sm whitespace-nowrap shrink-0"
               >
-                {isVi ? 'Đánh giá trình độ (~4 phút)' : 'Start 4-min Assessment'}
+                {isVi ? 'Kiểm tra (~3 phút)' : '3-min Check'}
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>

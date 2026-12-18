@@ -6,6 +6,8 @@ export interface VoiceClientCallbacks {
   onAudioData: (base64Pcm24k: string) => void;
   onInterrupted: () => void;
   onTalkingChange?: (talking: boolean) => void;
+  onListeningChange?: (listening: boolean) => void;
+  onMicActivity?: (volume: number) => void;
   onTranscript: (role: TranscriptRole, text: string, finished: boolean) => void;
   onVocabDiscovered: (card: VocabCard) => void;
   onFeedbackGiven: (feedback: FeedbackLog) => void;
@@ -18,6 +20,7 @@ export interface VoiceClient {
   connect(): void;
   sendAudioChunk(base64Pcm: string): void;
   sendTextMessage?(text: string): void;
+  commitCurrentSpeech?(): void;
   setMuted?(muted: boolean): void;
   disconnect(): void;
 }

@@ -265,7 +265,7 @@ export const PracticeHomeTab: React.FC<Props> = ({
                     Bước đầu tiên
                   </span>
                   <h2 className="text-[20px] font-extrabold leading-snug tracking-tight">
-                    Đo trình độ nói trong 4 phút
+                    Đo trình độ nói trong 3 phút
                   </h2>
                   <p className="text-xs text-blue-100 leading-relaxed">
                     Gọi nhanh với gia sư {onboarding.tutorName} để đo CEFR & tạo lộ trình riêng.

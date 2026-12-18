@@ -10,6 +10,7 @@ import { findProvider, activeKey, rotateKey } from '../services/providers';
 import { t, getLang } from '../i18n/store';
 import { ProviderError, ProviderErrorKind, isRotatable, shouldRotateOnReconnect } from '../services/errors';
 import { mergeTranscript } from '../utils/transcript';
+import { unlockAudioSync } from '../utils/audio-unlock';
 import { useWakeLock } from './useWakeLock';
 import {
   CoachRole,
@@ -186,18 +187,31 @@ function createVoiceClient(
   return new GeminiLiveClient(callbacks, provider, apiKey, role, voice, topicPrompt, promptOptions);
 }
 
+export type CallMode = 'practice' | 'assessment';
+
+export interface AssessmentSessionPayload {
+  transcript: TranscriptEntry[];
+  spokenSeconds: number;
+  durationSeconds: number;
+}
+
 export interface StartSessionOptions {
   vietnameseHints?: boolean;
   speechSpeed?: number;
   interviewConfig?: InterviewConfig;
+  callMode?: CallMode;
+  onAssessmentEnd?: (payload: AssessmentSessionPayload) => void;
 }
 
 export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (next: ProviderSettings) => void) {
   const [phase, setPhase] = useState<ConnectionPhase>('idle');
   const [sessionMode, setSessionMode] = useState<'voice' | 'text'>('voice');
+  const [callMode, setCallMode] = useState<CallMode>('practice');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isTalking, setIsTalking] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [isHandsFreeMode, setIsHandsFreeMode] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -209,6 +223,7 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   const [feedbackLogs, setFeedbackLogs] = useState<FeedbackLog[]>([]);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [sessionSeconds, setSessionSeconds] = useState(0);
+  const [sessionSpokenSeconds, setSessionSpokenSeconds] = useState(0);
   const [showSummary, setShowSummary] = useState(false);
   const [report, setReport] = useState<SessionReport | null>(null);
   const [reportStatus, setReportStatus] = useState<ReportStatus>('idle');
@@ -225,6 +240,12 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   const sessionModeRef = useRef<'voice' | 'text'>('voice');
   const pendingTextRef = useRef<string | null>(null);
   const secondsRef = useRef(0);
+  const spokenSecondsRef = useRef(0);
+  const isTalkingRef = useRef(false);
+  const isMutedRef = useRef(false);
+  const micVolumeRef = useRef(0);
+  const callModeRef = useRef<CallMode>('practice');
+  const onAssessmentEndRef = useRef<((payload: AssessmentSessionPayload) => void) | null>(null);
   const sessionVocabCountRef = useRef(0);
   const sessionVocabCardsRef = useRef<VocabCard[]>([]);
   const activeRoleRef = useRef<CoachRole>('job_interview');
@@ -452,10 +473,15 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
       teardownRefs();
       setPhase('idle');
       setIsTalking(false);
+      isTalkingRef.current = false;
+      setIsListening(false);
+      setIsHandsFreeMode(false);
       setIsProcessing(false);
       setIsPaused(false);
       setIsMuted(false);
+      isMutedRef.current = false;
       setMicVolume(0);
+      micVolumeRef.current = 0;
       setAiVolume(0);
       setError(message);
     },
@@ -465,13 +491,21 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => {
       const next = !prev;
+      isMutedRef.current = next;
       if (!isPausedRef.current) {
         recorderRef.current?.setMuted(next);
         clientRef.current?.setMuted?.(next);
       }
-      if (next) setMicVolume(0);
+      if (next) {
+        setMicVolume(0);
+        micVolumeRef.current = 0;
+      }
       return next;
     });
+  }, []);
+
+  const commitCurrentSpeech = useCallback(() => {
+    clientRef.current?.commitCurrentSpeech?.();
   }, []);
 
   const togglePause = useCallback(() => {
@@ -525,6 +559,9 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   ) => {
     if (sessionActiveRef.current) return;
 
+    // Synchronously unlock Web Audio & SpeechSynthesis before any async work
+    unlockAudioSync();
+
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setError(t('err.offline'));
       return;
@@ -543,12 +580,22 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
       ? mergeTranscript([], 'user', initialUserMessage, true)
       : [];
 
+    const nextCallMode: CallMode = options?.callMode ?? 'practice';
+    callModeRef.current = nextCallMode;
+    onAssessmentEndRef.current = options?.onAssessmentEnd ?? null;
+
+    setCallMode(nextCallMode);
     setError(null);
     setNotice(null);
     setReport(null);
     setReportStatus('idle');
     setIsMuted(false);
+    isMutedRef.current = false;
     setIsPaused(false);
+    setIsTalking(false);
+    isTalkingRef.current = false;
+    setIsListening(false);
+    setIsHandsFreeMode(voiceProvider.kind === 'openai-chat');
     setIsProcessing(false);
     isPausedRef.current = false;
     setSessionMode(mode);
@@ -557,10 +604,13 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     setTranscript(initialTranscript);
     transcriptRef.current = initialTranscript;
     setSessionSeconds(0);
+    setSessionSpokenSeconds(0);
     setSessionVocabCount(0);
     sessionVocabCountRef.current = 0;
     sessionVocabCardsRef.current = [];
     secondsRef.current = 0;
+    spokenSecondsRef.current = 0;
+    micVolumeRef.current = 0;
     activeRoleRef.current = role;
     activeTopicTitleRef.current = topicTitle;
     activeInterviewConfigRef.current = options?.interviewConfig;
@@ -580,14 +630,16 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
       playerRef.current = new AudioPlayer(options?.speechSpeed ?? 1.0);
       playerRef.current.onVolumeChange = (vol) => {
         setAiVolume(vol);
-        setIsTalking(vol > 0.05);
-        if (vol > 0.05) setIsProcessing(false);
+        const talkingNow = vol > 0.05;
+        isTalkingRef.current = talkingNow;
+        setIsTalking(talkingNow);
+        if (talkingNow) setIsProcessing(false);
       };
       playerRef.current.onAutoplayBlocked = () => {
-        setNotice(t('err.audioAutoplay'));
+        setNotice('Không phát được âm thanh tự động — kiểm tra âm lượng điện thoại hoặc API Key.');
       };
-      // Synchronously unlock AudioContext on Android Chrome inside user click gesture
-      await playerRef.current.unlock();
+      // Trigger unlock without delaying gesture (shared AudioContext already unlocked by unlockAudioSync)
+      void playerRef.current.unlock();
     } catch (err) {
       console.error('Failed to create audio player:', err);
       abortWithError(t('err.audioPlayer'));
@@ -598,6 +650,7 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
       if (sessionModeRef.current !== 'text' && provider.kind !== 'openai-chat') {
         recorderRef.current = new AudioRecorder();
         recorderRef.current.onVolumeChange = (vol) => {
+          micVolumeRef.current = vol;
           setMicVolume(vol);
         };
         await recorderRef.current.start(
@@ -609,12 +662,18 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
           inputRateFor(provider),
         );
       }
-      timerRef.current = window.setInterval(() => {
-        if (!isPausedRef.current) {
-          secondsRef.current += 1;
-          setSessionSeconds(secondsRef.current);
-        }
-      }, 1000);
+      if (timerRef.current === null) {
+        timerRef.current = window.setInterval(() => {
+          if (!isPausedRef.current) {
+            secondsRef.current += 1;
+            setSessionSeconds(secondsRef.current);
+            if (!isMutedRef.current && !isTalkingRef.current && micVolumeRef.current > 0.04) {
+              spokenSecondsRef.current += 1;
+              setSessionSpokenSeconds(spokenSecondsRef.current);
+            }
+          }
+        }, 1000);
+      }
     };
 
     const startAttempt = (provider: Provider, attemptsSoFar: number) => {
@@ -644,19 +703,21 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
             attemptTimerRef.current = window.setTimeout(() => startAttempt(next, attemptsSoFar + 1), 250);
           } else if (
             provider.kind === 'gemini-live' &&
-            kind === 'network' &&
-            !/cannot reach/i.test(rawMessage) &&
-            typeof window !== 'undefined' &&
-            ((window as unknown as Record<string, unknown>).SpeechRecognition ||
-              (window as unknown as Record<string, unknown>).webkitSpeechRecognition)
+            kind !== 'invalid_key' &&
+            !/cannot reach|User location is not supported/i.test(rawMessage)
           ) {
+            // Tier 2 Automatic Hands-Free Fallback (Gemini REST + Auto TTS/STT Loop)
+            recorderRef.current?.stop();
+            recorderRef.current = null;
+            captureStartedRef.current = false;
             const hybridFallback: Provider = {
               ...provider,
               kind: 'openai-chat',
               baseUrl: 'https://generativelanguage.googleapis.com',
               model: provider.reportModel || 'gemini-2.5-flash',
             };
-            setNotice(t('notice.hybridFallback'));
+            setIsHandsFreeMode(true);
+            setNotice('Đang chuyển sang chế độ thoại rảnh tay tự động...');
             attemptTimerRef.current = window.setTimeout(() => startAttempt(hybridFallback, 0), 200);
           } else {
             if (/User location is not supported|cannot reach/i.test(rawMessage)) {
@@ -698,10 +759,32 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
             () => startAttempt(next, attemptsSoFar + (rotated ? 1 : 0)),
             rotated ? 400 : 600,
           );
+        } else if (provider.kind === 'gemini-live' && kind !== 'invalid_key') {
+          // Mid-call Tier 1 drop -> seamlessly fall back to Tier 2 Auto Hands-Free Loop
+          recorderRef.current?.stop();
+          recorderRef.current = null;
+          captureStartedRef.current = false;
+          const hybridFallback: Provider = {
+            ...provider,
+            kind: 'openai-chat',
+            baseUrl: 'https://generativelanguage.googleapis.com',
+            model: provider.reportModel || 'gemini-2.5-flash',
+          };
+          setIsHandsFreeMode(true);
+          setNotice('Gemini Live tạm gián đoạn — đã tự động chuyển sang thoại rảnh tay.');
+          attemptTimerRef.current = window.setTimeout(() => startAttempt(hybridFallback, 0), 250);
         } else {
           abortWithError(t('err.connLost', { msg: message }));
           if (transcriptRef.current.length > 0 || secondsRef.current >= 5) {
-            finalizeSessionAssessment();
+            if (callModeRef.current === 'assessment' && onAssessmentEndRef.current) {
+              onAssessmentEndRef.current({
+                transcript: transcriptRef.current,
+                spokenSeconds: spokenSecondsRef.current,
+                durationSeconds: secondsRef.current,
+              });
+            } else {
+              finalizeSessionAssessment();
+            }
           }
         }
       };
@@ -742,13 +825,31 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
         },
         onTalkingChange: (talking) => {
           if (stale()) return;
+          isTalkingRef.current = talking;
           setIsTalking(talking);
+          setAiVolume(talking ? 0.55 : 0);
           if (talking) setIsProcessing(false);
+        },
+        onListeningChange: (listening) => {
+          if (stale()) return;
+          setIsListening(listening);
+        },
+        onMicActivity: (vol) => {
+          if (stale()) return;
+          micVolumeRef.current = vol;
+          setMicVolume(vol);
         },
         onTranscript: (speaker, text, finished) => {
           if (stale()) return;
           if (speaker === 'user' && finished) {
             setIsProcessing(true);
+            // Ensure spokenSeconds reflects completed speech turns even in SpeechRecognition mode
+            const words = text.trim().split(/\s+/).filter(Boolean).length;
+            const estSec = Math.max(1, Math.round(words / 2.2));
+            if (spokenSecondsRef.current < estSec) {
+              spokenSecondsRef.current += estSec;
+              setSessionSpokenSeconds(spokenSecondsRef.current);
+            }
           } else if (speaker === 'model') {
             setIsProcessing(false);
           }
@@ -811,6 +912,7 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
       };
 
       setPhase('connecting');
+      setIsHandsFreeMode(provider.kind === 'openai-chat');
       clientRef.current = createVoiceClient(
         provider,
         activeKey(provider),
@@ -863,15 +965,38 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     sessionActiveRef.current = false;
     attemptSeqRef.current += 1;
 
+    const endedMode = callModeRef.current;
+    const endedHandler = onAssessmentEndRef.current;
+    const finalTranscript = transcriptRef.current;
+    const finalSpoken = spokenSecondsRef.current;
+    const finalDuration = secondsRef.current;
+
     teardownRefs();
     setPhase('idle');
     setIsTalking(false);
+    isTalkingRef.current = false;
+    setIsListening(false);
+    setIsHandsFreeMode(false);
     setIsProcessing(false);
     setIsPaused(false);
     setIsMuted(false);
+    isMutedRef.current = false;
     setMicVolume(0);
+    micVolumeRef.current = 0;
     setAiVolume(0);
-    setSessionSeconds(secondsRef.current);
+    setSessionSeconds(finalDuration);
+
+    if (endedMode === 'assessment' && endedHandler) {
+      onAssessmentEndRef.current = null;
+      callModeRef.current = 'practice';
+      setCallMode('practice');
+      endedHandler({
+        transcript: finalTranscript,
+        spokenSeconds: finalSpoken,
+        durationSeconds: finalDuration,
+      });
+      return;
+    }
 
     finalizeSessionAssessment();
   }, [teardownRefs, finalizeSessionAssessment]);
@@ -931,17 +1056,21 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   return {
     phase,
     sessionMode,
+    callMode,
     isConnected: phase === 'connected',
     error,
     clearError,
     notice,
     clearNotice,
     isTalking,
+    isListening,
+    isHandsFreeMode,
     isProcessing,
     isPaused,
     togglePause,
     isMuted,
     toggleMute,
+    commitCurrentSpeech,
     isWakeLockActive,
     micVolume,
     aiVolume,
@@ -957,6 +1086,7 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     feedbackLogs,
     transcript,
     sessionSeconds,
+    sessionSpokenSeconds,
     stats,
     showSummary,
     setShowSummary,

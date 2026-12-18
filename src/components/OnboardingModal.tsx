@@ -11,6 +11,7 @@ import {
   TUTOR_VOICE_PROFILES,
   TutorVoiceProfile,
   getTutorVoiceProfile,
+  prefetchTutorVoice,
   previewTutorVoice,
   stopVoicePreview,
 } from '../services/voice-preview';
@@ -93,8 +94,10 @@ export const OnboardingModal: React.FC<Props> = ({
       setPreviewVoiceId(null);
       setPreviewState('idle');
       setPreviewNotice(null);
+    } else if (geminiApiKey) {
+      void prefetchTutorVoice(selectedVoiceId || TUTOR_VOICE_PROFILES[0].id, geminiApiKey, draft.speechSpeed);
     }
-  }, [isOpen, step]);
+  }, [isOpen, step, geminiApiKey, selectedVoiceId, draft.speechSpeed]);
 
   useEffect(() => {
     return () => {

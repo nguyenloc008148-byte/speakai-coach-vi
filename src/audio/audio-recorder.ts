@@ -7,6 +7,7 @@ export class AudioRecorder {
   private sampleRate = 16000;
   private muted = false;
   private suspended = false;
+  private captureGen = 0;
   private resumeInFlight: Promise<void> | null = null;
   public onVolumeChange: ((volume: number) => void) | null = null;
 
@@ -23,26 +24,46 @@ export class AudioRecorder {
 
   private async openCapturePipeline(): Promise<void> {
     if (!this.onDataCallback) return;
+    const gen = ++this.captureGen;
     const sampleRate = this.sampleRate;
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-    this.audioContext = new AudioCtx({
+    const nextCtx: AudioContext = new AudioCtx({
       sampleRate,
     });
 
-    this.mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        sampleRate,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          sampleRate,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+    } catch (err) {
+      nextCtx.close().catch(() => {});
+      throw err;
+    }
 
-    // Guard if stop() or suspendMic() was called while getUserMedia was pending
-    if (!this.onDataCallback || this.suspended) {
-      this.releaseCapturePipeline();
+    // Guard if stop(), suspendMic(), or a newer openCapturePipeline() ran while getUserMedia was pending
+    if (!this.onDataCallback || this.suspended || gen !== this.captureGen) {
+      stream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      });
+      nextCtx.close().catch(() => {});
       return;
+    }
+
+    this.audioContext = nextCtx;
+    this.mediaStream = stream;
+    if (this.audioContext.state === 'suspended') {
+      await this.audioContext.resume().catch(() => {});
     }
 
     this.source = this.audioContext.createMediaStreamSource(this.mediaStream);
@@ -134,6 +155,7 @@ export class AudioRecorder {
    * while AI is speaking (Android Chrome half-duplex speakerphone routing fix).
    */
   suspendMic(): void {
+    this.captureGen += 1;
     if (this.suspended) return;
     this.suspended = true;
     this.releaseCapturePipeline();
@@ -160,6 +182,7 @@ export class AudioRecorder {
   }
 
   stop(): void {
+    this.captureGen += 1;
     this.suspended = false;
     this.onDataCallback = null;
     this.releaseCapturePipeline();

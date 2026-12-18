@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   DEVICE_TTS_FALLBACK_NOTICE,
+  TIMEOUT_TTS_FALLBACK_NOTICE,
   TUTOR_VOICE_PROFILES,
   __resetVoicePreviewForTests,
+  buildVoicePreviewText,
   getVoicePreviewCacheSize,
+  prefetchTutorVoice,
   previewTutorVoice,
   stopVoicePreview,
 } from './voice-preview';
@@ -214,5 +217,73 @@ describe('voice-preview', () => {
     expect(res.source).toBe('device-tts');
     expect(res.notice).toBe(DEVICE_TTS_FALLBACK_NOTICE);
     expect(getVoicePreviewCacheSize()).toBe(0);
+  });
+
+  it('uses a short 6-8 word preview prompt and falls back cleanly on timeout', async () => {
+    setupBrowserAudioMocks();
+    const promptWords = buildVoicePreviewText(TUTOR_VOICE_PROFILES[0]).trim().split(/\s+/).length;
+    expect(promptWords).toBeGreaterThanOrEqual(6);
+    expect(promptWords).toBeLessThanOrEqual(8);
+
+    // Fetch never resolves until aborted by watchdog timeout
+    const fetchMock = vi.fn(
+      (_url: string, init?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new Error('Aborted'));
+          });
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await previewTutorVoice({
+      voiceId: 'Aoede',
+      speechSpeed: 1.0,
+      timeoutMs: 550,
+      geminiApiKey: 'AIzaSyFakeTestKey12345678901234567890',
+    });
+
+    expect(res.source).toBe('device-tts');
+    expect(res.notice).toBe(TIMEOUT_TTS_FALLBACK_NOTICE);
+  });
+
+  it('prefetches at most 1 default voice in background and serves subsequent preview from cache', async () => {
+    setupBrowserAudioMocks();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: 'audio/L16;codec=pcm;rate=24000',
+                    data: SAMPLE_PCM_BASE64,
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const apiKey = 'AIzaSyFakeTestKey12345678901234567890';
+
+    const ok1 = await prefetchTutorVoice('Aoede', apiKey, 1.0);
+    const ok2 = await prefetchTutorVoice('Kore', apiKey, 1.0); // skipped: max 1 prefetch
+    expect(ok1).toBe(true);
+    expect(ok2).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const played = await previewTutorVoice({
+      voiceId: 'Aoede',
+      speechSpeed: 1.0,
+      geminiApiKey: apiKey,
+    });
+    expect(played.source).toBe('gemini-cache');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

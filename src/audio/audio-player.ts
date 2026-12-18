@@ -7,6 +7,8 @@ import {
 } from '../utils/audio-boost';
 
 export class AudioPlayer {
+  /** Safety jitter buffer (~70ms) on burst start to prevent clicks/clipped first syllable on Android Chrome */
+  private static readonly INITIAL_BUFFER_SEC = 0.07;
   private audioContext: AudioContext | null = null;
   private boostChain: AudioBoostChain | null = null;
   private ownsContext = false;
@@ -150,11 +152,16 @@ export class AudioPlayer {
     }
 
     const currentTime = this.audioContext.currentTime;
-    if (this.scheduledTime < currentTime) {
-      this.scheduledTime = currentTime;
+    if (this.scheduledTime < currentTime + 0.015) {
+      this.scheduledTime = currentTime + AudioPlayer.INITIAL_BUFFER_SEC;
     }
 
-    source.start(this.scheduledTime);
+    try {
+      source.start(this.scheduledTime);
+    } catch {
+      this.scheduledTime = this.audioContext.currentTime + AudioPlayer.INITIAL_BUFFER_SEC;
+      source.start(this.scheduledTime);
+    }
     this.scheduledTime += audioBuffer.duration / this.playbackRate;
     this.activeSources.push(source);
     this.setPlayingState(true);

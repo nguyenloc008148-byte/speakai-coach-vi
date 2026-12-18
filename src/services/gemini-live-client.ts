@@ -411,6 +411,23 @@ export class GeminiLiveClient implements VoiceClient {
     }
   }
 
+  commitCurrentSpeech() {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.setupDone) {
+      this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+    }
+  }
+
+  interruptSpeaking() {
+    this.callbacks.onInterrupted();
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.setupDone) {
+      try {
+        this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+      } catch {
+        // ignore socket write errors during interrupt
+      }
+    }
+  }
+
   sendAudioChunk(base64Pcm16: string) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.setupDone) return;
 

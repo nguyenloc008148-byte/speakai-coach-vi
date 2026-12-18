@@ -270,15 +270,16 @@ export default function App() {
     notice,
     isTalking,
     isListening,
-    isHandsFreeMode,
+    controlMode,
+    setControlMode,
     isProcessing,
     isPaused,
     isMuted,
-    toggleMute,
-    commitCurrentSpeech,
+    startUserTurn,
+    stopAndSendUserTurn,
     interruptAiAndListen,
-    micVolume,
-    aiVolume,
+    micVolumeRef,
+    aiVolumeRef,
     vocabCards,
     addFlashcard,
     clearVocab,
@@ -314,13 +315,13 @@ export default function App() {
     if (!isConnected) return;
     const timer = window.setInterval(() => {
       const userActivelySpeaking =
-        sessionMode === 'voice' && !isPaused && !isMuted && !isTalking && micVolume > 0.04;
+        sessionMode === 'voice' && !isPaused && !isMuted && !isTalking && micVolumeRef.current > 0.04;
       if (userActivelySpeaking) {
         recordActiveSeconds(1);
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [isConnected, sessionMode, isPaused, isMuted, isTalking, micVolume, recordActiveSeconds]);
+  }, [isConnected, sessionMode, isPaused, isMuted, isTalking, micVolumeRef, recordActiveSeconds]);
 
   // Streak & Achievements
   const streakInfo = useMemo(
@@ -903,11 +904,13 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
         dailyGoalMinutes={dailyGoalMinutes}
         isTalking={isTalking}
         isListening={isListening}
-        isHandsFreeMode={isHandsFreeMode}
         isProcessing={isProcessing}
         isMuted={isMuted}
-        micVolume={micVolume}
-        aiVolume={aiVolume}
+        isPaused={isPaused}
+        controlMode={controlMode}
+        onChangeControlMode={setControlMode}
+        micVolumeRef={micVolumeRef}
+        aiVolumeRef={aiVolumeRef}
         transcript={transcript}
         feedbackLogs={feedbackLogs}
         supportLevel={supportLevel}
@@ -918,8 +921,8 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
         notice={notice}
         audioBoost={audioBoost}
         onUpdateAudioBoost={handleUpdateAudioBoost}
-        onToggleMute={toggleMute}
-        onCommitSpeech={commitCurrentSpeech}
+        onStartSpeaking={startUserTurn}
+        onStopAndSend={stopAndSendUserTurn}
         onInterruptAi={interruptAiAndListen}
         onEndCall={endSession}
         onOpenApiKeyWizard={() => {

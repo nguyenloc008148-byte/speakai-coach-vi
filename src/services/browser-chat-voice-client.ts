@@ -25,7 +25,7 @@ interface ChatMessage {
   tool_call_id?: string;
 }
 
-const SILENCE_COMMIT_MS = 2000;
+const SILENCE_COMMIT_MS = 1500;
 const LISTEN_AFTER_TTS_DELAY_MS = 300;
 const MAX_TOOL_HOPS = 4;
 const GREETING_PROMPT =
@@ -86,6 +86,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
   private recognition: any = null;
   private wantRunning = false;
   private muted = false;
+  private controlMode: 'auto' | 'manual' = 'auto';
   private stopped = false;
   private setupCompleted = false;
   private effectiveModel: string;
@@ -126,6 +127,20 @@ export class BrowserChatVoiceClient implements VoiceClient {
     this.effectiveModel = (provider.model || '').trim();
   }
 
+  setControlMode(mode: 'auto' | 'manual') {
+    this.controlMode = mode;
+    if (mode === 'manual') {
+      if (this.silenceTimer !== null) {
+        clearTimeout(this.silenceTimer);
+        this.silenceTimer = null;
+      }
+      if (this.listenDelayTimer !== null) {
+        clearTimeout(this.listenDelayTimer);
+        this.listenDelayTimer = null;
+      }
+    }
+  }
+
   setMuted(muted: boolean) {
     this.muted = muted;
     if (this.listenDelayTimer !== null) {
@@ -155,6 +170,11 @@ export class BrowserChatVoiceClient implements VoiceClient {
       clearTimeout(this.silenceTimer);
       this.silenceTimer = null;
     }
+    const pending = `${this.utterance} ${this.interimUtterance}`.trim();
+    if (!pending) {
+      this.pauseListeningForAI();
+      return;
+    }
     this.commitUtterance();
   }
 
@@ -168,7 +188,8 @@ export class BrowserChatVoiceClient implements VoiceClient {
       this.listenDelayTimer = null;
     }
     this.stopSpeaking();
-    if (!this.muted && !this.textOnly) {
+    this.muted = false;
+    if (!this.textOnly) {
       this.startListeningNow();
     }
   }
@@ -204,6 +225,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
 
   private scheduleAutoListenAfterTTS() {
     if (this.stopped || this.muted || this.textOnly || !this.recognition) return;
+    if (this.controlMode === 'manual') return;
     if (this.listenDelayTimer !== null) {
       clearTimeout(this.listenDelayTimer);
     }
@@ -341,6 +363,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
 
   private resetSilenceTimer() {
     if (this.silenceTimer !== null) clearTimeout(this.silenceTimer);
+    if (this.controlMode === 'manual') return;
     this.silenceTimer = window.setTimeout(() => {
       this.silenceTimer = null;
       this.commitUtterance();

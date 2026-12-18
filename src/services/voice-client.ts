@@ -22,6 +22,7 @@ export interface VoiceClient {
   sendTextMessage?(text: string): void;
   commitCurrentSpeech?(): void;
   interruptSpeaking?(): void;
+  setControlMode?(mode: 'auto' | 'manual'): void;
   setMuted?(muted: boolean): void;
   disconnect(): void;
 }

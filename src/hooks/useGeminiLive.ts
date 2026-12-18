@@ -12,6 +12,12 @@ import { ProviderError, ProviderErrorKind, isRotatable, shouldRotateOnReconnect 
 import { mergeTranscript } from '../utils/transcript';
 import { unlockAudioSync, stopEnglishTTS } from '../utils/audio-unlock';
 import { AudioBoostSettings, DEFAULT_AI_GAIN, clampAudioGain } from '../utils/audio-boost';
+import {
+  SpeakingControlMode,
+  loadSpeakingControlMode,
+  saveSpeakingControlMode,
+  shouldAutoOpenMicAfterAi,
+} from '../utils/call-controls';
 import { useWakeLock } from './useWakeLock';
 import {
   CoachRole,
@@ -217,11 +223,10 @@ export function useGeminiLive(
   const [isTalking, setIsTalking] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isHandsFreeMode, setIsHandsFreeMode] = useState(false);
+  const [controlMode, setControlModeState] = useState<SpeakingControlMode>(loadSpeakingControlMode);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [micVolume, setMicVolume] = useState(0);
-  const [aiVolume, setAiVolume] = useState(0);
   const [vocabCards, setVocabCards] = useState<VocabCard[]>(loadPersistedVocab);
   const [historyEntries, setHistoryEntries] = useState<SessionHistoryEntry[]>(loadPersistedHistory);
   const [sessionVocabCount, setSessionVocabCount] = useState(0);
@@ -240,8 +245,10 @@ export function useGeminiLive(
   const connectTimerRef = useRef<number | null>(null);
   const attemptTimerRef = useRef<number | null>(null);
   const micResumeTimerRef = useRef<number | null>(null);
+  const transcriptFlushTimerRef = useRef<number | null>(null);
   const aiVolumeGainRef = useRef<number>(clampAudioGain(audioBoost?.aiVolumeGain ?? DEFAULT_AI_GAIN));
   const speakerphonePriorityRef = useRef<boolean>(Boolean(audioBoost?.speakerphonePriority));
+  const controlModeRef = useRef<SpeakingControlMode>(controlMode);
   const sessionActiveRef = useRef(false);
   const isPausedRef = useRef(false);
   const captureStartedRef = useRef(false);
@@ -250,8 +257,10 @@ export function useGeminiLive(
   const secondsRef = useRef(0);
   const spokenSecondsRef = useRef(0);
   const isTalkingRef = useRef(false);
+  const isListeningRef = useRef(false);
   const isMutedRef = useRef(false);
   const micVolumeRef = useRef(0);
+  const aiVolumeRef = useRef(0);
   const callModeRef = useRef<CallMode>('practice');
   const onAssessmentEndRef = useRef<((payload: AssessmentSessionPayload) => void) | null>(null);
   const sessionVocabCountRef = useRef(0);
@@ -341,10 +350,43 @@ export function useGeminiLive(
     }
   };
 
+  const clearTranscriptFlushTimer = () => {
+    if (transcriptFlushTimerRef.current !== null) {
+      clearTimeout(transcriptFlushTimerRef.current);
+      transcriptFlushTimerRef.current = null;
+    }
+  };
+
+  const flushTranscriptThrottled = useCallback((immediate: boolean) => {
+    if (immediate) {
+      clearTranscriptFlushTimer();
+      setTranscript(transcriptRef.current);
+      return;
+    }
+    if (transcriptFlushTimerRef.current !== null) return;
+    transcriptFlushTimerRef.current = window.setTimeout(() => {
+      transcriptFlushTimerRef.current = null;
+      setTranscript(transcriptRef.current);
+    }, 80);
+  }, []);
+
+  const setTalkingDiscrete = useCallback((next: boolean) => {
+    if (isTalkingRef.current === next) return;
+    isTalkingRef.current = next;
+    setIsTalking(next);
+  }, []);
+
+  const setListeningDiscrete = useCallback((next: boolean) => {
+    if (isListeningRef.current === next) return;
+    isListeningRef.current = next;
+    setIsListening(next);
+  }, []);
+
   const teardownRefs = useCallback(() => {
     clearTimer();
     clearConnectTimers();
     clearMicResumeTimer();
+    clearTranscriptFlushTimer();
     stopEnglishTTS();
     recorderRef.current?.stop();
     playerRef.current?.close();
@@ -367,9 +409,10 @@ export function useGeminiLive(
           recorderRef.current?.setMuted(true);
           clientRef.current?.setMuted?.(true);
           playerRef.current?.stopAll();
-          setMicVolume(0);
-          setAiVolume(0);
-          setIsTalking(false);
+          micVolumeRef.current = 0;
+          aiVolumeRef.current = 0;
+          setTalkingDiscrete(false);
+          setListeningDiscrete(false);
         }
       }
     };
@@ -509,21 +552,40 @@ export function useGeminiLive(
       sessionActiveRef.current = false;
       teardownRefs();
       setPhase('idle');
-      setIsTalking(false);
-      isTalkingRef.current = false;
-      setIsListening(false);
+      setTalkingDiscrete(false);
+      setListeningDiscrete(false);
       setIsHandsFreeMode(false);
       setIsProcessing(false);
       setIsPaused(false);
       setIsMuted(false);
       isMutedRef.current = false;
-      setMicVolume(0);
       micVolumeRef.current = 0;
-      setAiVolume(0);
+      aiVolumeRef.current = 0;
       setError(message);
     },
-    [teardownRefs],
+    [teardownRefs, setTalkingDiscrete, setListeningDiscrete],
   );
+
+  const setControlMode = useCallback((mode: SpeakingControlMode) => {
+    controlModeRef.current = mode;
+    setControlModeState(mode);
+    saveSpeakingControlMode(mode);
+    clientRef.current?.setControlMode?.(mode);
+
+    if (!sessionActiveRef.current) return;
+    if (mode === 'manual') {
+      clearMicResumeTimer();
+      if (!isTalkingRef.current && !isListeningRef.current) {
+        recorderRef.current?.setMuted(true);
+        clientRef.current?.setMuted?.(true);
+      }
+    } else if (!isPausedRef.current && !isMutedRef.current && !isTalkingRef.current) {
+      recorderRef.current?.setMuted(false);
+      void recorderRef.current?.resumeMic();
+      clientRef.current?.setMuted?.(false);
+      setListeningDiscrete(true);
+    }
+  }, [setListeningDiscrete]);
 
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => {
@@ -532,18 +594,64 @@ export function useGeminiLive(
       if (!isPausedRef.current) {
         recorderRef.current?.setMuted(next);
         clientRef.current?.setMuted?.(next);
+        if (!next && !isTalkingRef.current) {
+          void recorderRef.current?.resumeMic();
+          setListeningDiscrete(true);
+        } else if (next) {
+          setListeningDiscrete(false);
+        }
       }
       if (next) {
-        setMicVolume(0);
         micVolumeRef.current = 0;
       }
       return next;
     });
-  }, []);
+  }, [setListeningDiscrete]);
 
   const commitCurrentSpeech = useCallback(() => {
     clientRef.current?.commitCurrentSpeech?.();
   }, []);
+
+  /**
+   * Explicitly opens the microphone for the user to speak (used by "Chạm để nói").
+   */
+  const startUserTurn = useCallback(() => {
+    if (!sessionActiveRef.current) return;
+    unlockAudioSync();
+    clearMicResumeTimer();
+    if (isPausedRef.current) {
+      isPausedRef.current = false;
+      setIsPaused(false);
+    }
+    if (isMutedRef.current) {
+      isMutedRef.current = false;
+      setIsMuted(false);
+    }
+    setIsProcessing(false);
+    recorderRef.current?.setMuted(false);
+    void recorderRef.current?.resumeMic();
+    clientRef.current?.setMuted?.(false);
+    setListeningDiscrete(true);
+  }, [setListeningDiscrete]);
+
+  /**
+   * Immediately stops the microphone and submits whatever the user just said (used by "Bấm để gửi").
+   */
+  const stopAndSendUserTurn = useCallback(() => {
+    if (!sessionActiveRef.current) return;
+    clearMicResumeTimer();
+    clientRef.current?.commitCurrentSpeech?.();
+    setListeningDiscrete(false);
+    micVolumeRef.current = 0;
+    if (controlModeRef.current === 'manual') {
+      recorderRef.current?.setMuted(true);
+      if (speakerphonePriorityRef.current) {
+        recorderRef.current?.suspendMic();
+      }
+      clientRef.current?.setMuted?.(true);
+    }
+    setIsProcessing(true);
+  }, [setListeningDiscrete]);
 
   /**
    * Immediately interrupts AI playback (Gemini Live PCM or Browser TTS) and
@@ -557,21 +665,23 @@ export function useGeminiLive(
     stopEnglishTTS();
     clientRef.current?.interruptSpeaking?.();
 
-    isTalkingRef.current = false;
-    setIsTalking(false);
-    setAiVolume(0);
+    aiVolumeRef.current = 0;
+    setTalkingDiscrete(false);
+    setIsProcessing(false);
 
+    if (isPausedRef.current) {
+      isPausedRef.current = false;
+      setIsPaused(false);
+    }
     if (isMutedRef.current) {
       isMutedRef.current = false;
       setIsMuted(false);
-      recorderRef.current?.setMuted(false);
-      clientRef.current?.setMuted?.(false);
     }
-
-    if (!isPausedRef.current) {
-      void recorderRef.current?.resumeMic();
-    }
-  }, []);
+    recorderRef.current?.setMuted(false);
+    clientRef.current?.setMuted?.(false);
+    void recorderRef.current?.resumeMic();
+    setListeningDiscrete(true);
+  }, [setTalkingDiscrete, setListeningDiscrete]);
 
   const togglePause = useCallback(() => {
     if (!sessionActiveRef.current) return;
@@ -582,17 +692,23 @@ export function useGeminiLive(
         recorderRef.current?.setMuted(true);
         clientRef.current?.setMuted?.(true);
         playerRef.current?.stopAll();
-        setMicVolume(0);
-        setAiVolume(0);
-        setIsTalking(false);
+        micVolumeRef.current = 0;
+        aiVolumeRef.current = 0;
+        setTalkingDiscrete(false);
+        setListeningDiscrete(false);
       } else {
         playerRef.current?.unlock().catch(() => {});
-        recorderRef.current?.setMuted(isMuted);
-        clientRef.current?.setMuted?.(isMuted);
+        const shouldMute = isMutedRef.current || controlModeRef.current === 'manual';
+        recorderRef.current?.setMuted(shouldMute);
+        clientRef.current?.setMuted?.(shouldMute);
+        if (!shouldMute && !isTalkingRef.current) {
+          void recorderRef.current?.resumeMic();
+          setListeningDiscrete(true);
+        }
       }
       return next;
     });
-  }, [isMuted]);
+  }, [setTalkingDiscrete, setListeningDiscrete]);
 
   const addFlashcard = useCallback((card: Omit<VocabCard, 'id' | 'timestamp'>) => {
     const cleanWord = card.word.trim().toLowerCase();
@@ -694,35 +810,59 @@ export function useGeminiLive(
     try {
       playerRef.current = new AudioPlayer(options?.speechSpeed ?? 1.0, aiVolumeGainRef.current);
       playerRef.current.onVolumeChange = (vol) => {
-        setAiVolume(vol);
-        const talkingNow = vol > 0.05;
-        isTalkingRef.current = talkingNow;
-        setIsTalking(talkingNow);
+        aiVolumeRef.current = vol;
+        const talkingNow = vol > 0.04;
+        setTalkingDiscrete(talkingNow);
         if (talkingNow) setIsProcessing(false);
       };
       playerRef.current.onPlaybackStateChange = (playing) => {
         if (!sessionActiveRef.current) return;
         if (playing) {
           clearMicResumeTimer();
+          setTalkingDiscrete(true);
+          setListeningDiscrete(false);
           if (speakerphonePriorityRef.current && recorderRef.current) {
             recorderRef.current.suspendMic();
             clientRef.current?.setMuted?.(true);
-            setMicVolume(0);
+            micVolumeRef.current = 0;
+          } else if (controlModeRef.current === 'manual' && recorderRef.current) {
+            recorderRef.current.setMuted(true);
             micVolumeRef.current = 0;
           }
-        } else if (speakerphonePriorityRef.current && recorderRef.current) {
-          clearMicResumeTimer();
-          micResumeTimerRef.current = window.setTimeout(() => {
-            micResumeTimerRef.current = null;
-            if (
-              sessionActiveRef.current &&
-              !isPausedRef.current &&
-              !isMutedRef.current &&
-              !playerRef.current?.isPlaying()
-            ) {
-              void recorderRef.current?.resumeMic();
+        } else {
+          aiVolumeRef.current = 0;
+          setTalkingDiscrete(false);
+          const autoOpen = shouldAutoOpenMicAfterAi(
+            controlModeRef.current,
+            isPausedRef.current,
+            isMutedRef.current,
+          );
+          if (!autoOpen) {
+            recorderRef.current?.setMuted(true);
+            if (speakerphonePriorityRef.current) {
+              recorderRef.current?.suspendMic();
             }
-          }, 320);
+            setListeningDiscrete(false);
+            return;
+          }
+          if (speakerphonePriorityRef.current && recorderRef.current) {
+            clearMicResumeTimer();
+            micResumeTimerRef.current = window.setTimeout(() => {
+              micResumeTimerRef.current = null;
+              if (
+                sessionActiveRef.current &&
+                shouldAutoOpenMicAfterAi(controlModeRef.current, isPausedRef.current, isMutedRef.current) &&
+                !playerRef.current?.isPlaying()
+              ) {
+                recorderRef.current?.setMuted(false);
+                void recorderRef.current?.resumeMic();
+                setListeningDiscrete(true);
+              }
+            }, 280);
+          } else if (recorderRef.current) {
+            recorderRef.current.setMuted(false);
+            setListeningDiscrete(true);
+          }
         }
       };
       playerRef.current.onAutoplayBlocked = () => {
@@ -741,7 +881,6 @@ export function useGeminiLive(
         recorderRef.current = new AudioRecorder();
         recorderRef.current.onVolumeChange = (vol) => {
           micVolumeRef.current = vol;
-          setMicVolume(vol);
         };
         await recorderRef.current.start(
           (chunk) => {
@@ -751,6 +890,12 @@ export function useGeminiLive(
           },
           inputRateFor(provider),
         );
+        if (controlModeRef.current === 'manual') {
+          recorderRef.current.setMuted(true);
+          setListeningDiscrete(false);
+        } else {
+          setListeningDiscrete(true);
+        }
       }
       if (timerRef.current === null) {
         timerRef.current = window.setInterval(() => {
@@ -911,23 +1056,25 @@ export function useGeminiLive(
         onInterrupted: () => {
           if (stale()) return;
           playerRef.current?.stopAll();
-          setIsTalking(false);
+          aiVolumeRef.current = 0;
+          setTalkingDiscrete(false);
         },
         onTalkingChange: (talking) => {
           if (stale()) return;
-          isTalkingRef.current = talking;
-          setIsTalking(talking);
-          setAiVolume(talking ? 0.55 : 0);
-          if (talking) setIsProcessing(false);
+          aiVolumeRef.current = talking ? 0.55 : 0;
+          setTalkingDiscrete(talking);
+          if (talking) {
+            setIsProcessing(false);
+            setListeningDiscrete(false);
+          }
         },
         onListeningChange: (listening) => {
           if (stale()) return;
-          setIsListening(listening);
+          setListeningDiscrete(listening);
         },
         onMicActivity: (vol) => {
           if (stale()) return;
           micVolumeRef.current = vol;
-          setMicVolume(vol);
         },
         onTranscript: (speaker, text, finished) => {
           if (stale()) return;
@@ -945,7 +1092,8 @@ export function useGeminiLive(
           }
           const next = mergeTranscript(transcriptRef.current, speaker, text, finished);
           transcriptRef.current = next;
-          setTranscript(next);
+          // Flush immediately on completed turn; throttle streaming chunks (~80ms) to avoid Android jank
+          flushTranscriptThrottled(finished);
         },
         onVocabDiscovered: (card) => {
           if (stale()) return;
@@ -1014,6 +1162,7 @@ export function useGeminiLive(
         initialUserMessage ?? undefined,
         promptOptions,
       );
+      clientRef.current.setControlMode?.(controlModeRef.current);
       clientRef.current.connect();
 
       if (!dead) {
@@ -1063,17 +1212,15 @@ export function useGeminiLive(
 
     teardownRefs();
     setPhase('idle');
-    setIsTalking(false);
-    isTalkingRef.current = false;
-    setIsListening(false);
+    setTalkingDiscrete(false);
+    setListeningDiscrete(false);
     setIsHandsFreeMode(false);
     setIsProcessing(false);
     setIsPaused(false);
     setIsMuted(false);
     isMutedRef.current = false;
-    setMicVolume(0);
     micVolumeRef.current = 0;
-    setAiVolume(0);
+    aiVolumeRef.current = 0;
     setSessionSeconds(finalDuration);
 
     if (endedMode === 'assessment' && endedHandler) {
@@ -1155,16 +1302,20 @@ export function useGeminiLive(
     isTalking,
     isListening,
     isHandsFreeMode,
+    controlMode,
+    setControlMode,
     isProcessing,
     isPaused,
     togglePause,
     isMuted,
     toggleMute,
     commitCurrentSpeech,
+    startUserTurn,
+    stopAndSendUserTurn,
     interruptAiAndListen,
     isWakeLockActive,
-    micVolume,
-    aiVolume,
+    micVolumeRef,
+    aiVolumeRef,
     vocabCards,
     addFlashcard,
     clearVocab,

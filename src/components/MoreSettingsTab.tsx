@@ -12,6 +12,7 @@ import {
   TUTOR_VOICE_PROFILES,
   TutorVoiceProfile,
   getTutorVoiceProfile,
+  prefetchTutorVoice,
   previewTutorVoice,
   stopVoicePreview,
 } from '../services/voice-preview';
@@ -108,8 +109,10 @@ export const MoreSettingsTab: React.FC<Props> = ({
       setPreviewVoiceId(null);
       setPreviewState('idle');
       setPreviewNotice(null);
+    } else if (geminiApiKey) {
+      void prefetchTutorVoice(voice || TUTOR_VOICE_PROFILES[0].id, geminiApiKey, onboarding.speechSpeed);
     }
-  }, [openSheet]);
+  }, [openSheet, geminiApiKey, voice, onboarding.speechSpeed]);
 
   useEffect(() => {
     return () => {

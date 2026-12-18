@@ -19,8 +19,8 @@ export default {
         inkBody: 'var(--text-body)',
         inkMuted: 'var(--text-muted)',
         brand: {
-          DEFAULT: '#0066FF',
-          hover: '#0052CC',
+          DEFAULT: '#2563EB',
+          hover: '#1D4ED8',
           soft: 'var(--brand-soft)',
         },
         streak: {
@@ -43,13 +43,13 @@ export default {
         background: 'var(--bg-canvas)',
         surface: 'var(--bg-card)',
         surfaceLight: 'var(--bg-card-muted)',
-        accent: '#0066FF',
-        accentGlow: '#3B82F6',
+        accent: '#2563EB',
+        accentGlow: '#4F46E5',
       },
       boxShadow: {
-        fluently: '0 4px 20px rgba(15, 23, 42, 0.05)',
-        'fluently-lg': '0 10px 30px rgba(15, 23, 42, 0.08)',
-        'brand-soft': '0 8px 20px rgba(0, 102, 255, 0.22)',
+        fluently: '0 4px 20px rgba(15, 23, 42, 0.045)',
+        'fluently-lg': '0 12px 32px rgba(15, 23, 42, 0.08)',
+        'brand-soft': '0 8px 22px rgba(37, 99, 235, 0.24)',
       },
       animation: {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',

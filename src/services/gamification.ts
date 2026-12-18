@@ -89,7 +89,7 @@ export function applyThemeMode(mode: ThemeMode): void {
   }
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', mode === 'dark' ? '#0F141E' : '#F6F8FB');
+    metaTheme.setAttribute('content', mode === 'dark' ? '#0B0D14' : '#F5F7FB');
   }
 }
 

@@ -1,40 +1,31 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CoachRole,
-  SessionStats,
-  SessionReport,
-  ReportStatus,
-  TranscriptEntry,
   FeedbackLog,
+  ReportStatus,
+  SessionReport,
+  SessionStats,
+  TranscriptEntry,
   VocabCard,
 } from '../types';
+import { computeSessionAnalytics } from '../utils/session-analytics';
+import { estimateVocabDistribution } from '../services/level-support';
+import { evaluateShadowing } from '../utils/shadowing';
+import { speakText } from '../utils/exporters';
+import { CircularGoalRing } from './FluentlyEffects';
 import {
-  Award,
-  Clock,
-  AlertCircle,
-  X,
-  Loader2,
-  ThumbsUp,
-  TrendingUp,
-  Gauge,
-  CheckCircle2,
-  Sparkles,
-  Copy,
-  Check,
-  Download,
-  BarChart3,
-  MessageSquare,
+  Star,
+  Volume2,
   Mic,
   Square,
-  Volume2,
-  Briefcase,
+  CheckCircle2,
   BookmarkPlus,
-  RotateCcw,
+  Check,
+  X,
+  Flame,
+  ArrowRight,
+  Sparkles,
 } from 'lucide-react';
-import { useT, useLang } from '../i18n/store';
-import { computeSessionAnalytics, SkillMetric } from '../utils/session-analytics';
-import { evaluateShadowing, ShadowingEvaluation } from '../utils/shadowing';
-import { speakText } from '../utils/exporters';
 
 interface Props {
   isOpen: boolean;
@@ -47,51 +38,29 @@ interface Props {
   feedbackLogs?: FeedbackLog[];
   vocabCards?: VocabCard[];
   onSaveFlashcard?: (card: Omit<VocabCard, 'id' | 'timestamp'>) => void;
+  onCompleteRetryDrill?: () => void;
 }
 
-type ViewTab = 'all' | 'charts' | 'skills' | 'details';
+type StepId = 'rate' | 'analyzing' | 'overview' | 'pronunciation' | 'vocab' | 'grammar' | 'fluency';
 
-const COLOR_STYLES: Record<
-  SkillMetric['color'],
-  { bar: string; badge: string; border: string; text: string }
-> = {
-  indigo: {
-    bar: 'from-indigo-500 to-blue-400',
-    badge: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
-    border: 'border-indigo-500/25',
-    text: 'text-indigo-300',
-  },
-  emerald: {
-    bar: 'from-emerald-500 to-teal-400',
-    badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-    border: 'border-emerald-500/25',
-    text: 'text-emerald-300',
-  },
-  amber: {
-    bar: 'from-amber-500 to-yellow-400',
-    badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-    border: 'border-amber-500/25',
-    text: 'text-amber-300',
-  },
-  cyan: {
-    bar: 'from-cyan-500 to-sky-400',
-    badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
-    border: 'border-cyan-500/25',
-    text: 'text-cyan-300',
-  },
-  rose: {
-    bar: 'from-rose-500 to-pink-400',
-    badge: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-    border: 'border-rose-500/25',
-    text: 'text-rose-300',
-  },
-};
+const SIMPLE_UPGRADES: Array<{ simple: string; upgrades: string; example: string }> = [
+  { simple: 'very good', upgrades: 'outstanding, remarkable', example: 'That was a remarkable result.' },
+  { simple: 'interesting', upgrades: 'fascinating, compelling', example: 'It is a compelling perspective.' },
+  { simple: 'important', upgrades: 'crucial, pivotal', example: 'Clear communication is crucial.' },
+  { simple: 'big', upgrades: 'substantial, significant', example: 'We saw a significant improvement.' },
+  { simple: 'good', upgrades: 'effective, solid', example: 'We built a solid foundation.' },
+  { simple: 'bad', upgrades: 'challenging, suboptimal', example: 'It was a challenging situation.' },
+];
 
-function RadarChartSvg({ axes, isVi }: { axes: SkillMetric[]; isVi: boolean }) {
-  const size = 260;
+function PentagonRadarChart({
+  axes,
+}: {
+  axes: Array<{ label: string; score: number }>;
+}) {
+  const size = 250;
   const cx = size / 2;
   const cy = size / 2;
-  const maxR = 76;
+  const maxR = 78;
   const count = axes.length;
 
   const pointAt = (idx: number, ratio: number) => {
@@ -102,217 +71,77 @@ function RadarChartSvg({ axes, isVi }: { axes: SkillMetric[]; isVi: boolean }) {
     };
   };
 
-  const ringLevels = [0.33, 0.66, 1];
-  const targetRatio = 80 / 100;
-
-  const userPolygon = axes
+  const userPoly = axes
     .map((a, i) => {
-      const p = pointAt(i, Math.max(0.12, Math.min(1, a.score / 100)));
-      return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-    })
-    .join(' ');
-
-  const targetPolygon = axes
-    .map((_, i) => {
-      const p = pointAt(i, targetRatio);
+      const p = pointAt(i, Math.max(0.15, Math.min(1, a.score / 100)));
       return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
     })
     .join(' ');
 
   return (
-    <div className="flex flex-col items-center">
-      <svg
-        viewBox={`0 0 ${size} ${size}`}
-        className="w-full max-w-[260px] h-auto overflow-visible select-none"
-        role="img"
-        aria-label="Speaking Skills Radar Chart"
-      >
-        <defs>
-          <linearGradient id="radarFillGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#6366f1" stopOpacity="0.48" />
-            <stop offset="100%" stopColor="#10b981" stopOpacity="0.42" />
-          </linearGradient>
-        </defs>
-
-        {ringLevels.map((lvl, rIdx) => {
-          const pts = axes
+    <svg viewBox={`0 0 ${size} ${size}`} className="w-full max-w-[260px] mx-auto overflow-visible">
+      {[0.33, 0.66, 1].map((lvl) => (
+        <polygon
+          key={lvl}
+          points={axes
             .map((_, i) => {
               const p = pointAt(i, lvl);
               return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
             })
-            .join(' ');
-          return (
-            <polygon
-              key={rIdx}
-              points={pts}
-              fill="none"
-              stroke="#334155"
-              strokeWidth={lvl === 1 ? '1.2' : '0.8'}
-              strokeDasharray={lvl < 1 ? '2 2' : undefined}
-            />
-          );
-        })}
-
-        {axes.map((_, i) => {
-          const end = pointAt(i, 1);
-          return (
-            <line
-              key={i}
-              x1={cx}
-              y1={cy}
-              x2={end.x}
-              y2={end.y}
-              stroke="#334155"
-              strokeWidth="0.8"
-            />
-          );
-        })}
-
-        <polygon
-          points={targetPolygon}
+            .join(' ')}
           fill="none"
-          stroke="#10b981"
+          stroke="currentColor"
+          className="text-line"
           strokeWidth="1.2"
-          strokeDasharray="4 3"
-          opacity="0.65"
         />
-
-        <polygon
-          points={userPolygon}
-          fill="url(#radarFillGrad)"
-          stroke="#818cf8"
-          strokeWidth="2.2"
-        />
-
-        {axes.map((a, i) => {
-          const p = pointAt(i, Math.max(0.12, Math.min(1, a.score / 100)));
-          const labelPt = pointAt(i, 1.3);
-          return (
-            <g key={a.id}>
-              <circle cx={p.x} cy={p.y} r="3.8" fill="#34d399" stroke="#0f172a" strokeWidth="1.5" />
-              <text
-                x={labelPt.x}
-                y={labelPt.y - 4}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                className="fill-slate-200 text-[9.5px] font-semibold"
-              >
-                {isVi ? a.shortVi : a.shortEn}
-              </text>
-              <text
-                x={labelPt.x}
-                y={labelPt.y + 8}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                className="fill-indigo-300 text-[9px] font-bold"
-              >
-                {a.score}%
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-
-      <div className="flex items-center gap-4 text-[11px] text-slate-400 mt-1">
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-sm bg-indigo-400/70 border border-indigo-400 inline-block" />
-          {isVi ? 'Kết quả của bạn' : 'Your Performance'}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-0.5 border-t-2 border-dashed border-emerald-400 inline-block" />
-          {isVi ? 'Mục tiêu (80%)' : 'Target (80%)'}
-        </span>
-      </div>
-    </div>
+      ))}
+      {axes.map((_, i) => {
+        const p = pointAt(i, 1);
+        return (
+          <line
+            key={i}
+            x1={cx}
+            y1={cy}
+            x2={p.x}
+            y2={p.y}
+            stroke="currentColor"
+            className="text-line"
+            strokeWidth="1"
+          />
+        );
+      })}
+      <polygon
+        points={userPoly}
+        fill="rgba(37, 99, 235, 0.22)"
+        stroke="#2563EB"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+      {axes.map((a, i) => {
+        const p = pointAt(i, Math.max(0.15, Math.min(1, a.score / 100)));
+        const lp = pointAt(i, 1.24);
+        return (
+          <g key={a.label}>
+            <circle cx={p.x} cy={p.y} r="4" fill="#2563EB" />
+            <text
+              x={lp.x}
+              y={lp.y}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              className="fill-ink text-[11px] font-bold"
+            >
+              {a.label}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
   );
-}
-
-function WpmGaugeSvg({
-  wpm,
-  paceRating,
-  isVi,
-}: {
-  wpm: number;
-  paceRating: 'slow' | 'moderate' | 'ideal' | 'fast';
-  isVi: boolean;
-}) {
-  const clamped = Math.max(0, Math.min(200, wpm));
-  const angleDeg = -90 + (clamped / 200) * 180;
-  const angleRad = ((angleDeg - 90) * Math.PI) / 180;
-  const cx = 100;
-  const cy = 92;
-  const r = 68;
-  const needleX = cx + Math.cos(angleRad) * (r - 10);
-  const needleY = cy + Math.sin(angleRad) * (r - 10);
-
-  const paceBadge = {
-    slow: {
-      labelVi: 'Hơi chậm (<85 WPM)',
-      labelEn: 'Slow Pace (<85 WPM)',
-      cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-    },
-    moderate: {
-      labelVi: 'Vừa phải & rõ (85–110 WPM)',
-      labelEn: 'Moderate Pace (85–110 WPM)',
-      cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
-    },
-    ideal: {
-      labelVi: 'Tốc độ lý tưởng ⭐ (110–155 WPM)',
-      labelEn: 'Ideal Native Pace ⭐ (110–155 WPM)',
-      cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-    },
-    fast: {
-      labelVi: 'Hơi nhanh (>160 WPM)',
-      labelEn: 'Fast Pace (>160 WPM)',
-      cls: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
-    },
-  }[paceRating];
-
-  return (
-    <div className="flex flex-col items-center">
-      <svg
-        viewBox="0 0 200 112"
-        className="w-full max-w-[205px] h-auto select-none"
-        role="img"
-        aria-label="Speaking Speed WPM Gauge"
-      >
-        <path d="M 32 92 A 68 68 0 0 1 168 92" fill="none" stroke="#1e293b" strokeWidth="12" strokeLinecap="round" />
-        <path d="M 32 92 A 68 68 0 0 1 78 28" fill="none" stroke="#f59e0b" strokeWidth="10" strokeLinecap="round" opacity="0.55" />
-        <path d="M 88 25 A 68 68 0 0 1 153 50" fill="none" stroke="#10b981" strokeWidth="10" opacity="0.75" />
-        <path d="M 155 53 A 68 68 0 0 1 168 92" fill="none" stroke="#8b5cf6" strokeWidth="10" strokeLinecap="round" opacity="0.6" />
-
-        <text x="20" y="106" className="fill-slate-500 text-[8px] font-mono">0</text>
-        <text x="93" y="14" className="fill-slate-400 text-[8px] font-mono">100</text>
-        <text x="148" y="38" className="fill-emerald-400 text-[8px] font-mono">140</text>
-        <text x="170" y="106" className="fill-slate-500 text-[8px] font-mono">200</text>
-
-        <line x1={cx} y1={cy} x2={needleX} y2={needleY} stroke="#f8fafc" strokeWidth="2.5" strokeLinecap="round" />
-        <circle cx={cx} cy={cy} r="5" fill="#6366f1" stroke="#f8fafc" strokeWidth="1.5" />
-
-        <text x={cx} y={cy - 16} textAnchor="middle" className="fill-white text-[18px] font-extrabold font-mono">
-          {wpm}
-        </text>
-        <text x={cx} y={cy + 14} textAnchor="middle" className="fill-slate-400 text-[8.5px] font-semibold uppercase tracking-wider">
-          {isVi ? 'Từ / Phút (WPM)' : 'Words / Min (WPM)'}
-        </text>
-      </svg>
-
-      <span className={`mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${paceBadge.cls}`}>
-        {isVi ? paceBadge.labelVi : paceBadge.labelEn}
-      </span>
-    </div>
-  );
-}
-
-interface RetryResult {
-  spoken: string;
-  eval: ShadowingEvaluation;
 }
 
 export const SessionSummaryModal: React.FC<Props> = ({
   isOpen,
   onClose,
-  role = 'job_interview',
   stats,
   report,
   reportStatus,
@@ -320,528 +149,467 @@ export const SessionSummaryModal: React.FC<Props> = ({
   feedbackLogs = [],
   vocabCards = [],
   onSaveFlashcard,
+  onCompleteRetryDrill,
 }) => {
-  const t = useT();
-  const [lang] = useLang();
-  const isVi = lang === 'vi';
-  const [activeTab, setActiveTab] = useState<ViewTab>('all');
-  const [copiedReport, setCopiedReport] = useState(false);
-  const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
-  const [retryingId, setRetryingId] = useState<string | null>(null);
-  const [retryResults, setRetryResults] = useState<Record<string, RetryResult>>({});
-  const srRef = useRef<any>(null);
+  const [step, setStep] = useState<StepId>('rate');
+  const [rating, setRating] = useState<number>(0);
+  const [analyzePct, setAnalyzePct] = useState<number>(12);
+
+  // Pronunciation drill sheet state
+  const [activeDrill, setActiveDrill] = useState<{
+    word: string;
+    sentence: string;
+    explanation: string;
+  } | null>(null);
+  const [isListeningDrill, setIsListeningDrill] = useState(false);
+  const [drillSpokenText, setDrillSpokenText] = useState('');
+  const [drillPassed, setDrillPassed] = useState(false);
+  const [savedWords, setSavedWords] = useState<Record<string, boolean>>({});
+  const recognitionRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setStep('rate');
+    setRating(0);
+    setAnalyzePct(12);
+    setActiveDrill(null);
+    setDrillPassed(false);
+    setDrillSpokenText('');
+  }, [isOpen]);
+
+  // Smooth analyzing ring animation
+  useEffect(() => {
+    if (step !== 'analyzing') return;
+    setAnalyzePct(15);
+    const interval = window.setInterval(() => {
+      setAnalyzePct((prev) => {
+        if (prev >= 100) return 100;
+        if (reportStatus === 'loading' && prev >= 88) return 88;
+        return Math.min(100, prev + 11);
+      });
+    }, 240);
+    return () => clearInterval(interval);
+  }, [step, reportStatus]);
+
+  useEffect(() => {
+    if (step === 'analyzing' && analyzePct >= 100) {
+      const t = window.setTimeout(() => setStep('overview'), 360);
+      return () => clearTimeout(t);
+    }
+  }, [step, analyzePct]);
 
   const analytics = useMemo(
     () => computeSessionAnalytics(stats, report, transcript, feedbackLogs, vocabCards),
     [stats, report, transcript, feedbackLogs, vocabCards],
   );
 
-  if (!isOpen) return null;
+  const userTranscriptText = useMemo(
+    () =>
+      transcript
+        .filter((e) => e.role === 'user')
+        .map((e) => e.text)
+        .join(' '),
+    [transcript],
+  );
 
-  const minutes = Math.floor(stats.durationSeconds / 60);
-  const seconds = stats.durationSeconds % 60;
-  const realCorrections = feedbackLogs.filter((f) => f.userSpoke && f.userSpoke.trim().length > 0);
-  const interviewEval = report?.interviewEvaluation;
+  const vocabDist = useMemo(
+    () => estimateVocabDistribution(userTranscriptText),
+    [userTranscriptText],
+  );
+  const maxVocab = Math.max(1, ...Object.values(vocabDist));
 
-  const roleTag =
-    role === 'job_interview' ? 'interview' : role === 'workplace_comm' ? 'workplace' : 'speaking';
+  // Build 5-axis radar data: Phát âm, Từ vựng, Ngữ pháp, Trôi chảy, Từ đệm
+  const pronScore = analytics.skills.find((s) => s.id === 'pronunciation')?.score ?? 74;
+  const vocabScore = analytics.skills.find((s) => s.id === 'vocabulary')?.score ?? 72;
+  const grammarScore = analytics.skills.find((s) => s.id === 'accuracy')?.score ?? 76;
+  const fluencyScore = analytics.skills.find((s) => s.id === 'speed')?.score ?? 75;
+  const fillerScore = Math.max(35, Math.min(98, 96 - analytics.fillerCount * 8));
 
-  const handleToggleRetry = (item: FeedbackLog) => {
-    if (retryingId === item.id) {
-      try {
-        srRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      setRetryingId(null);
-      return;
-    }
+  const radar5Axes = [
+    { label: 'Phát âm', score: pronScore },
+    { label: 'Từ vựng', score: vocabScore },
+    { label: 'Ngữ pháp', score: grammarScore },
+    { label: 'Trôi chảy', score: fluencyScore },
+    { label: 'Từ đệm', score: fillerScore },
+  ];
 
-    const SR =
-      typeof window !== 'undefined'
-        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-        : null;
-    if (!SR) {
-      speakText(item.betterAlternative, 0.9);
+  // Pronunciation drill items
+  const pronItems = useMemo(() => {
+    const fromLogs = feedbackLogs
+      .filter((f) => f.type === 'pronunciation')
+      .map((f) => ({
+        word: f.betterAlternative.split(/\s+/).slice(0, 3).join(' '),
+        sentence: f.betterAlternative,
+        explanation: f.explanation,
+      }));
+    if (fromLogs.length > 0) return fromLogs;
+    // Fallback helpful practice words from transcript or standard tricky words
+    return [
+      {
+        word: 'comfortable',
+        sentence: 'I feel much more comfortable speaking English every day.',
+        explanation: 'Nhấn âm đầu COMF-tə-bəl (3 âm tiết, không đọc 4 âm tiết).',
+      },
+      {
+        word: 'schedule',
+        sentence: 'Let me check my schedule for tomorrow morning.',
+        explanation: 'Phát âm chuẩn Mỹ: /ˈskedʒ.uːl/, chú ý âm /dʒ/.',
+      },
+    ];
+  }, [feedbackLogs]);
+
+  // Vocabulary upgrade items
+  const vocabUpgrades = useMemo(() => {
+    const fromLogs = feedbackLogs
+      .filter((f) => f.type === 'vocabulary')
+      .map((f) => ({
+        simple: f.userSpoke,
+        upgrades: f.betterAlternative,
+        example: f.explanation,
+      }));
+    if (fromLogs.length > 0) return fromLogs;
+    const lower = userTranscriptText.toLowerCase();
+    const matched = SIMPLE_UPGRADES.filter((u) => lower.includes(u.simple));
+    return matched.length > 0 ? matched : SIMPLE_UPGRADES.slice(0, 3);
+  }, [feedbackLogs, userTranscriptText]);
+
+  const grammarItems = useMemo(
+    () => feedbackLogs.filter((f) => f.type === 'grammar'),
+    [feedbackLogs],
+  );
+
+  const startDrillMic = () => {
+    if (!activeDrill) return;
+    const SpeechRecognitionCtor =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognitionCtor) {
+      setDrillSpokenText(activeDrill.sentence);
+      setDrillPassed(true);
+      onCompleteRetryDrill?.();
       return;
     }
 
     try {
-      srRef.current?.stop();
+      const rec = new SpeechRecognitionCtor();
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      recognitionRef.current = rec;
+      setIsListeningDrill(true);
+      setDrillPassed(false);
+      setDrillSpokenText('');
+
+      rec.onresult = (ev: any) => {
+        const spoken = ev?.results?.[0]?.[0]?.transcript || '';
+        setDrillSpokenText(spoken);
+        const evalRes = evaluateShadowing(activeDrill.sentence, spoken);
+        if (evalRes.accuracyPct >= 55 || spoken.toLowerCase().includes(activeDrill.word.toLowerCase())) {
+          setDrillPassed(true);
+          onCompleteRetryDrill?.();
+        }
+        setIsListeningDrill(false);
+      };
+      rec.onerror = () => setIsListeningDrill(false);
+      rec.onend = () => setIsListeningDrill(false);
+      rec.start();
+    } catch {
+      setIsListeningDrill(false);
+    }
+  };
+
+  const stopDrillMic = () => {
+    try {
+      recognitionRef.current?.stop();
     } catch {
       // ignore
     }
-
-    const sr = new SR();
-    sr.lang = 'en-US';
-    sr.interimResults = true;
-    sr.continuous = false;
-    let finalSpoken = '';
-
-    sr.onresult = (ev: any) => {
-      let combined = '';
-      for (let i = 0; i < ev.results.length; i++) {
-        combined += ev.results[i][0].transcript + ' ';
-      }
-      finalSpoken = combined.trim();
-      if (finalSpoken) {
-        setRetryResults((prev) => ({
-          ...prev,
-          [item.id]: {
-            spoken: finalSpoken,
-            eval: evaluateShadowing(item.betterAlternative, finalSpoken),
-          },
-        }));
-      }
-    };
-    sr.onerror = () => setRetryingId(null);
-    sr.onend = () => setRetryingId(null);
-
-    srRef.current = sr;
-    setRetryingId(item.id);
-    sr.start();
+    setIsListeningDrill(false);
   };
 
-  const handleSaveCorrectionCard = (item: FeedbackLog) => {
-    if (!onSaveFlashcard) return;
-    onSaveFlashcard({
-      word: item.betterAlternative,
-      definition: item.explanation || (isVi ? 'Cách diễn đạt tự nhiên hơn' : 'Natural phrasing upgrade'),
-      contextSentence: `Original: "${item.userSpoke}" → Better: "${item.betterAlternative}"`,
-      tags: [roleTag],
-      sourceQuestion: item.sourceQuestion,
-    });
-    setSavedIds((prev) => ({ ...prev, [item.id]: true }));
+  if (!isOpen) return null;
+
+  const analyzeLabel =
+    analyzePct < 38
+      ? 'Đang kiểm tra phát âm...'
+      : analyzePct < 68
+      ? 'Đang soi ngữ pháp...'
+      : analyzePct < 95
+      ? 'Đang đo vốn từ A1–C2...'
+      : 'Xong!';
+
+  const stepIndex =
+    step === 'overview'
+      ? 1
+      : step === 'pronunciation'
+      ? 2
+      : step === 'vocab'
+      ? 3
+      : step === 'grammar'
+      ? 4
+      : step === 'fluency'
+      ? 5
+      : 0;
+
+  const nextStepMap: Record<StepId, StepId | 'done'> = {
+    rate: 'analyzing',
+    analyzing: 'overview',
+    overview: 'pronunciation',
+    pronunciation: 'vocab',
+    vocab: 'grammar',
+    grammar: 'fluency',
+    fluency: 'done',
   };
 
-  const buildMarkdownReport = () => {
-    const lines: string[] = [
-      `# 📊 Báo cáo sau buổi luyện nói (SpeakAI Coach)`,
-      `- **Ước lượng IELTS Band (tham khảo):** ${analytics.overallBand.toFixed(1)} / 9.0 (CEFR ${analytics.cefrLevel})`,
-      `- **Thời lượng:** ${minutes}m ${seconds}s`,
-      `- **Tốc độ nói (WPM):** ${analytics.wpm} từ/phút`,
-      `- **Từ đệm (Fillers):** ${analytics.fillerCount}${analytics.topFillers.length ? ` (${analytics.topFillers.join(', ')})` : ''}`,
-      `- **Độ chính xác:** ${analytics.errorBreakdown.accuracyPct}%`,
-      '',
-      `## 🎯 Điểm 6 kỹ năng chính`,
-      ...analytics.radarSkills.map(
-        (s) => `- **${s.labelVi}:** ${s.score}/100 (Band ${s.band.toFixed(1)}) — ${isVi ? s.detailVi : s.detailEn}`,
-      ),
-      '',
-    ];
-
-    if (interviewEval) {
-      lines.push(`## 💼 Đánh giá Phỏng vấn`);
-      lines.push(`- **Bám sát câu hỏi:** ${interviewEval.relevanceScore}% — ${interviewEval.relevanceComment}`);
-      lines.push(`- **Cấu trúc STAR:** ${interviewEval.starScore}% — ${interviewEval.starComment}`);
-      if (interviewEval.sampleAnswerNatural) {
-        lines.push(`- **Mẫu trả lời tự nhiên:** ${interviewEval.sampleAnswerNatural}`);
-      }
-      if (interviewEval.sampleAnswerAdvanced) {
-        lines.push(`- **Mẫu trả lời nâng cao:** ${interviewEval.sampleAnswerAdvanced}`);
-      }
-      lines.push('');
-    }
-
-    if (realCorrections.length > 0) {
-      lines.push(`## 🛠️ So sánh câu gốc vs câu tự nhiên (${realCorrections.length})`);
-      for (const c of realCorrections) {
-        lines.push(`- ❌ "${c.userSpoke}" → ✅ "${c.betterAlternative}" (${c.explanation})`);
-      }
-      lines.push('');
-    }
-
-    return lines.join('\n');
-  };
-
-  const handleCopyReport = async () => {
-    try {
-      await navigator.clipboard.writeText(buildMarkdownReport());
-      setCopiedReport(true);
-      setTimeout(() => setCopiedReport(false), 2200);
-    } catch {
-      // ignore clipboard errors
+  const handleContinue = () => {
+    const next = nextStepMap[step];
+    if (next === 'done') {
+      onClose();
+    } else {
+      setStep(next);
     }
   };
 
-  const handleDownloadReport = () => {
-    const md = buildMarkdownReport();
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `SpeakAI-Report-${new Date().toISOString().slice(0, 10)}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const weakestSkills = [...analytics.radarSkills].sort((a, b) => a.score - b.score).slice(0, 2);
-  const strongestSkills = [...analytics.radarSkills].sort((a, b) => b.score - a.score).slice(0, 2);
+  const wpmPos = Math.max(6, Math.min(94, ((analytics.wpm - 80) / (190 - 80)) * 100));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4">
-      <div className="bg-surface border border-slate-800 rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 w-full max-w-4xl shadow-2xl relative max-h-[94dvh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-slate-800/80 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 bg-gradient-to-br from-indigo-500/25 to-emerald-500/20 border border-indigo-500/30 text-indigo-300 rounded-2xl flex items-center justify-center shrink-0">
-              <Award className="w-6 h-6" />
+    <div className="fixed inset-0 z-50 bg-canvas flex justify-center">
+      <div className="w-full max-w-md h-[100dvh] flex flex-col justify-between">
+        {/* TOP PROGRESS BAR (for steps 2..6) */}
+        <header
+          className="px-4 pb-2 flex items-center justify-between gap-3 shrink-0"
+          style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}
+        >
+          {stepIndex > 0 ? (
+            <div className="flex-1 flex gap-1.5">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div
+                  key={i}
+                  className={`h-1.5 flex-1 rounded-full transition-colors ${
+                    i <= stepIndex ? 'bg-brand' : 'bg-line'
+                  }`}
+                />
+              ))}
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-xl font-extrabold text-white">{t('summary.title')}</h2>
-                <span className="px-2 py-0.5 rounded-full text-xs font-extrabold bg-gradient-to-r from-indigo-500/20 to-emerald-500/20 border border-indigo-500/40 text-emerald-300">
-                  CEFR {analytics.cefrLevel}
-                </span>
-                {reportStatus === 'loading' && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    {t('summary.analyzing')}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-400 mt-0.5">{t('summary.subtitle')}</p>
-            </div>
-          </div>
-
+          ) : (
+            <div />
+          )}
           <button
+            type="button"
             onClick={onClose}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-900/80 border border-slate-800 text-slate-400 hover:text-white transition shrink-0"
-            aria-label="Close"
+            aria-label="Đóng báo cáo"
+            className="w-9 h-9 rounded-full bg-card border border-line text-inkMuted flex items-center justify-center shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
-        </div>
+        </header>
 
-        {/* Scrollable Content */}
-        <div className="overflow-y-auto flex-1 py-4 pr-1 space-y-4">
-          {/* Disclaimer Banner */}
-          <div className="bg-indigo-950/35 border border-indigo-500/25 rounded-xl px-3 py-2 text-xs text-indigo-200 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
-            <span>{t('summary.disclaimer')}</span>
-          </div>
-
-          {/* Top KPI Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
-            <div className="col-span-2 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/60 border border-indigo-500/30 rounded-2xl p-3.5 flex items-center justify-between">
-              <div>
-                <span className="text-xs text-slate-400 font-semibold block">{t('summary.band')}</span>
-                <div className="flex items-baseline gap-1.5 mt-0.5">
-                  <span className="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-emerald-400">
-                    {analytics.overallBand.toFixed(1)}
-                  </span>
-                  <span className="text-xs text-slate-500 font-mono">/ 9.0</span>
-                </div>
-                <span className="text-[11px] text-slate-400 mt-0.5 block">
-                  {reportStatus === 'ready' ? t('summary.aiEvaluated') : t('summary.heuristic')}
-                </span>
+        {/* STEP CONTENT */}
+        <main className="flex-1 overflow-y-auto px-5 py-4 flex flex-col">
+          {/* SCREEN 1: QUICK RATING */}
+          {step === 'rate' && (
+            <div className="my-auto text-center space-y-6">
+              <div className="w-16 h-16 mx-auto rounded-3xl bg-brand-soft text-brand flex items-center justify-center">
+                <Sparkles className="w-8 h-8" />
               </div>
-              <div className="text-center bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2">
-                <div className="text-[10px] text-slate-400">{isVi ? 'Điểm tổng' : 'Score'}</div>
-                <div className="text-lg font-extrabold text-emerald-400 font-mono">
-                  {analytics.overallScore100}
-                  <span className="text-[10px] text-slate-500">/100</span>
-                </div>
+              <div className="space-y-1.5">
+                <h2 className="text-2xl font-extrabold text-ink">Cuộc gọi hôm nay thế nào?</h2>
+                <p className="text-xs text-inkMuted">
+                  Đánh giá nhanh giúp gia sư điều chỉnh nhịp nói phù hợp với bạn.
+                </p>
               </div>
-            </div>
-
-            <div className="bg-slate-900/70 p-3 rounded-2xl border border-slate-800 flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-400">
-                <span className="text-xs">{t('summary.duration')}</span>
-                <Clock className="w-3.5 h-3.5 text-indigo-400" />
+              <div className="flex items-center justify-center gap-2.5">
+                {[1, 2, 3, 4, 5].map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => {
+                      setRating(s);
+                      window.setTimeout(() => setStep('analyzing'), 260);
+                    }}
+                    className="p-2 transition active:scale-90"
+                    aria-label={`${s} sao`}
+                  >
+                    <Star
+                      className={`w-9 h-9 ${
+                        s <= rating ? 'fill-sun text-sun' : 'text-line'
+                      }`}
+                    />
+                  </button>
+                ))}
               </div>
-              <div className="text-base font-bold text-slate-100 font-mono mt-1">
-                {minutes}m {seconds}s
-              </div>
-              <div className="text-[11px] text-slate-500">
-                {isVi ? `${analytics.userTurns} lượt nói` : `${analytics.userTurns} turns`}
-              </div>
-            </div>
-
-            <div className="bg-slate-900/70 p-3 rounded-2xl border border-slate-800 flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-400">
-                <span className="text-xs">{isVi ? 'Tốc độ WPM' : 'WPM Pace'}</span>
-                <Gauge className="w-3.5 h-3.5 text-cyan-400" />
-              </div>
-              <div className="text-base font-bold text-cyan-300 font-mono mt-1">
-                {analytics.wpm} <span className="text-[10px] font-normal text-slate-400">WPM</span>
-              </div>
-              <div className="text-[11px] text-slate-500">{isVi ? 'Chuẩn: 110–150' : 'Target: 110–150'}</div>
-            </div>
-
-            <div className="bg-slate-900/70 p-3 rounded-2xl border border-slate-800 flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-400">
-                <span className="text-xs">{isVi ? 'Bộ đếm từ đệm' : 'Filler Counter'}</span>
-                <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
-              </div>
-              <div className="text-base font-bold text-amber-300 font-mono mt-1">
-                {analytics.fillerCount}
-              </div>
-              <div className="text-[11px] text-slate-500 truncate" title={analytics.topFillers.join(', ')}>
-                {analytics.topFillers.length > 0
-                  ? analytics.topFillers.slice(0, 2).join(', ')
-                  : isVi
-                  ? 'Rất tốt! Không lặp từ đệm'
-                  : 'Clean — no fillers'}
-              </div>
-            </div>
-
-            <div className="bg-slate-900/70 p-3 rounded-2xl border border-slate-800 flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-400">
-                <span className="text-xs">{isVi ? 'Độ chính xác' : 'Accuracy'}</span>
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              </div>
-              <div className="text-base font-bold text-emerald-300 font-mono mt-1">
-                {analytics.errorBreakdown.accuracyPct}%
-              </div>
-              <div className="text-[11px] text-slate-500">
-                {isVi ? `${stats.correctionsCount} câu cần chỉnh` : `${stats.correctionsCount} notes`}
-              </div>
-            </div>
-          </div>
-
-          {/* Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar border-b border-slate-800/70">
-            {(
-              [
-                { id: 'all', labelVi: '📊 Toàn bộ', labelEn: '📊 Full Report' },
-                { id: 'charts', labelVi: '🕸️ Radar & WPM', labelEn: '🕸️ Radar & WPM' },
-                { id: 'skills', labelVi: '🎯 6 Kỹ năng', labelEn: '🎯 Skills' },
-                {
-                  id: 'details',
-                  labelVi: `🛠️ Sửa lỗi & Luyện lại (${realCorrections.length})`,
-                  labelEn: `🛠️ Corrections & Retry (${realCorrections.length})`,
-                },
-              ] as { id: ViewTab; labelVi: string; labelEn: string }[]
-            ).map((tab) => (
               <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition border ${
-                  activeTab === tab.id
-                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
-                    : 'bg-slate-900/70 text-slate-400 hover:text-slate-200 border-slate-800'
-                }`}
+                type="button"
+                onClick={() => setStep('analyzing')}
+                className="text-xs font-bold text-inkMuted hover:text-ink underline"
               >
-                {isVi ? tab.labelVi : tab.labelEn}
+                Bỏ qua
               </button>
-            ))}
-          </div>
+            </div>
+          )}
 
-          {/* INTERVIEW EVALUATION SECTION (when in Job Interview mode) */}
-          {interviewEval && (activeTab === 'all' || activeTab === 'details') && (
-            <div className="bg-gradient-to-br from-indigo-950/45 via-slate-900/90 to-emerald-950/25 border border-indigo-500/40 rounded-2xl p-4 space-y-3.5">
-              <div className="flex items-center gap-2">
-                <Briefcase className="w-5 h-5 text-indigo-400" />
-                <h3 className="text-sm sm:text-base font-bold text-white">
-                  {isVi ? 'Đánh giá Phỏng vấn (STAR & Chuyên môn)' : 'Interview Evaluation (STAR & Domain Fit)'}
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-indigo-300">
-                      {isVi ? 'Mức độ bám sát câu hỏi' : 'Question Relevance'}
-                    </span>
-                    <span className="text-sm font-extrabold font-mono text-emerald-300">
-                      {interviewEval.relevanceScore}%
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">{interviewEval.relevanceComment}</p>
-                </div>
-
-                <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-cyan-300">
-                      {isVi ? 'Độ đủ cấu trúc STAR' : 'STAR Structure Completeness'}
-                    </span>
-                    <span className="text-sm font-extrabold font-mono text-cyan-300">
-                      {interviewEval.starScore}%
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">{interviewEval.starComment}</p>
-                </div>
-              </div>
-
-              {/* Domain vocab good vs missing */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="bg-emerald-950/25 border border-emerald-500/25 rounded-xl p-3">
-                  <div className="font-bold text-emerald-300 mb-1.5">
-                    {isVi ? '✓ Từ vựng chuyên ngành dùng tốt:' : '✓ Strong Domain Terms Used:'}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(interviewEval.domainVocabGood.length > 0
-                      ? interviewEval.domainVocabGood
-                      : ['collaborate', 'deliverable']
-                    ).map((w, i) => (
-                      <span
-                        key={i}
-                        className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-200 font-mono"
-                      >
-                        {w}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="bg-amber-950/25 border border-amber-500/25 rounded-xl p-3">
-                  <div className="font-bold text-amber-300 mb-1.5">
-                    {isVi ? '+ Từ vựng nên bổ sung lần sau:' : '+ Domain Terms to Add Next Time:'}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(interviewEval.domainVocabMissing.length > 0
-                      ? interviewEval.domainVocabMissing
-                      : ['measurable impact', 'take ownership']
-                    ).map((w, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => speakText(w, 0.9)}
-                        className="px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 font-mono transition"
-                      >
-                        🔊 {w}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* 2 Sample Answers */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {interviewEval.sampleAnswerNatural && (
-                  <div className="bg-slate-950/85 border border-slate-800 rounded-xl p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-emerald-300">
-                        {isVi ? '💬 Bản mẫu 1 — Dễ nói tự nhiên' : '💬 Sample 1 — Natural & Easy to Speak'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => speakText(interviewEval.sampleAnswerNatural, 0.92)}
-                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs flex items-center gap-1"
-                      >
-                        <Volume2 className="w-3.5 h-3.5" />
-                        {isVi ? 'Nghe' : 'Listen'}
-                      </button>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-200 leading-relaxed" dir="ltr">
-                      {interviewEval.sampleAnswerNatural}
-                    </p>
-                  </div>
-                )}
-
-                {interviewEval.sampleAnswerAdvanced && (
-                  <div className="bg-slate-950/85 border border-indigo-500/30 rounded-xl p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-indigo-300">
-                        {isVi ? '🚀 Bản mẫu 2 — Chuyên nghiệp nâng cao' : '🚀 Sample 2 — Executive / Advanced'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => speakText(interviewEval.sampleAnswerAdvanced, 0.95)}
-                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 text-xs flex items-center gap-1"
-                      >
-                        <Volume2 className="w-3.5 h-3.5" />
-                        {isVi ? 'Nghe' : 'Listen'}
-                      </button>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-200 leading-relaxed" dir="ltr">
-                      {interviewEval.sampleAnswerAdvanced}
-                    </p>
-                  </div>
-                )}
+          {/* SCREEN 1B: ANALYZING % RING */}
+          {step === 'analyzing' && (
+            <div className="my-auto flex flex-col items-center text-center space-y-6">
+              <CircularGoalRing progressPct={analyzePct} size={132} strokeWidth={10} completed={analyzePct >= 100}>
+                <span className="text-2xl font-extrabold text-ink tabular-nums">{analyzePct}%</span>
+              </CircularGoalRing>
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-extrabold text-ink">{analyzeLabel}</h2>
+                <p className="text-xs text-inkMuted">AI đang tổng hợp điểm số chi tiết cho buổi nói của bạn</p>
               </div>
             </div>
           )}
 
-          {/* CHARTS SECTION */}
-          {(activeTab === 'all' || activeTab === 'charts') && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-sm font-bold text-slate-200 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-indigo-400" />
-                    {isVi ? 'Biểu đồ Radar 6 kỹ năng' : '6-Skill Speaking Radar'}
-                  </h3>
-                  <span className="text-[11px] text-slate-400">0–100%</span>
-                </div>
-                <RadarChartSvg axes={analytics.radarSkills} isVi={isVi} />
+          {/* SCREEN 2: OVERVIEW (5-AXIS RADAR CHART) */}
+          {step === 'overview' && (
+            <div className="space-y-5 my-auto">
+              <div className="text-center space-y-1.5">
+                <span className="inline-flex px-3 py-1 rounded-full bg-brand-soft text-brand text-xs font-extrabold">
+                  Tổng quan buổi nói
+                </span>
+                <h2 className="text-3xl font-extrabold text-ink tracking-tight">
+                  {analytics.cefrLevel} • {analytics.overallScore100}/100
+                </h2>
+                <p className="text-xs text-inkMuted">{analytics.cefrTitleVi}</p>
               </div>
 
-              <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-4">
+              <div className="fluently-card p-5">
+                <PentagonRadarChart axes={radar5Axes} />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="fluently-card p-3">
+                  <p className="text-[10px] font-bold text-inkMuted">Thời lượng</p>
+                  <p className="text-sm font-extrabold text-ink tabular-nums mt-0.5">
+                    {Math.max(1, Math.round(stats.durationSeconds / 60))} phút
+                  </p>
+                </div>
+                <div className="fluently-card p-3">
+                  <p className="text-[10px] font-bold text-inkMuted">Tốc độ</p>
+                  <p className="text-sm font-extrabold text-ink tabular-nums mt-0.5">
+                    {analytics.wpm} WPM
+                  </p>
+                </div>
+                <div className="fluently-card p-3">
+                  <p className="text-[10px] font-bold text-inkMuted">Từ đã nói</p>
+                  <p className="text-sm font-extrabold text-ink tabular-nums mt-0.5">
+                    {analytics.userWordCount}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SCREEN 3: PRONUNCIATION */}
+          {step === 'pronunciation' && (
+            <div className="space-y-5">
+              <div className="flex items-center gap-4 fluently-card p-4">
+                <CircularGoalRing progressPct={pronScore} size={74} strokeWidth={7} completed={pronScore >= 85}>
+                  <span className="text-base font-extrabold text-ink">{pronScore}</span>
+                </CircularGoalRing>
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <h3 className="text-sm font-bold text-slate-200 flex items-center gap-1.5">
-                      <Gauge className="w-4 h-4 text-cyan-400" />
-                      {isVi ? 'Đồng hồ tốc độ nói (WPM)' : 'Speaking Speed (WPM)'}
-                    </h3>
-                    <span className="text-[11px] text-slate-400">
-                      {isVi ? `TB ${analytics.avgWordsPerTurn} từ/lượt` : `Avg ${analytics.avgWordsPerTurn} w/turn`}
-                    </span>
-                  </div>
-                  <WpmGaugeSvg wpm={analytics.wpm} paceRating={analytics.paceStatus} isVi={isVi} />
+                  <h2 className="text-lg font-extrabold text-ink">Phát âm</h2>
+                  <p className="text-xs text-inkMuted mt-0.5">
+                    Chạm vào từng từ bên dưới để nghe mẫu và đọc lại ngay.
+                  </p>
                 </div>
+              </div>
 
-                <div className="bg-slate-950/60 border border-slate-800/90 rounded-xl p-3 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-indigo-300 font-semibold flex items-center gap-1">
-                      <Mic className="w-3.5 h-3.5" />
-                      {isVi ? `Bạn nói: ${analytics.userSharePct}%` : `You: ${analytics.userSharePct}%`}
+              <div className="space-y-2.5">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-inkMuted px-1">
+                  Từ cần cải thiện
+                </p>
+                {pronItems.map((item, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setActiveDrill(item);
+                      setDrillPassed(false);
+                      setDrillSpokenText('');
+                    }}
+                    className="w-full fluently-card p-4 flex items-center justify-between text-left hover:border-brand/40 transition"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <p className="text-sm font-extrabold text-ink">{item.word}</p>
+                      <p className="text-xs text-inkMuted truncate mt-0.5">{item.explanation}</p>
+                    </div>
+                    <span className="px-3 py-1.5 rounded-full bg-brand-soft text-brand text-xs font-extrabold shrink-0">
+                      Luyện đọc
                     </span>
-                    <span className="text-emerald-300 font-semibold flex items-center gap-1">
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      {isVi ? `Gia sư AI: ${100 - analytics.userSharePct}%` : `AI Coach: ${100 - analytics.userSharePct}%`}
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden flex">
-                    <div
-                      className="h-full bg-gradient-to-r from-indigo-500 to-blue-400"
-                      style={{ width: `${analytics.userSharePct}%` }}
-                    />
-                    <div
-                      className="h-full bg-gradient-to-r from-emerald-500/70 to-teal-500/70"
-                      style={{ width: `${100 - analytics.userSharePct}%` }}
-                    />
-                  </div>
-                </div>
+                  </button>
+                ))}
               </div>
             </div>
           )}
 
-          {/* 6-SKILL BREAKDOWN */}
-          {(activeTab === 'all' || activeTab === 'skills') && (
-            <div>
-              <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-3">
-                <BarChart3 className="w-4 h-4 text-indigo-400" />
-                {isVi
-                  ? 'Chi tiết 6 kỹ năng (Phát âm, Độ trôi chảy, Ngữ pháp, Từ vựng, Tốc độ nói, Mạch lạc)'
-                  : '6-Skill Detailed Breakdown'}
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {analytics.radarSkills.map((skill) => {
-                  const style = COLOR_STYLES[skill.color];
+          {/* SCREEN 4: VOCABULARY */}
+          {step === 'vocab' && (
+            <div className="space-y-5">
+              <div className="flex items-center gap-4 fluently-card p-4">
+                <CircularGoalRing progressPct={vocabScore} size={74} strokeWidth={7} completed={vocabScore >= 85}>
+                  <span className="text-base font-extrabold text-ink">{vocabScore}</span>
+                </CircularGoalRing>
+                <div>
+                  <h2 className="text-lg font-extrabold text-ink">Từ vựng</h2>
+                  <p className="text-xs text-inkMuted mt-0.5">Phân bổ từ vựng theo khung CEFR A1 → C2</p>
+                </div>
+              </div>
+
+              <div className="fluently-card p-4 space-y-3">
+                <div className="grid grid-cols-6 gap-2 items-end h-28 pt-2">
+                  {(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const).map((lvl) => {
+                    const count = vocabDist[lvl] || 0;
+                    const hPct = Math.max(12, Math.round((count / maxVocab) * 100));
+                    return (
+                      <div key={lvl} className="flex flex-col items-center gap-1 h-full justify-end">
+                        <span className="text-[10px] font-bold text-inkMuted">{count}</span>
+                        <div className="w-full rounded-t-lg bg-brand/85" style={{ height: `${hPct}%` }} />
+                        <span className="text-[11px] font-extrabold text-ink">{lvl}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-inkMuted px-1">
+                  Từ đơn giản nên nâng cấp
+                </p>
+                {vocabUpgrades.map((u, idx) => {
+                  const saved = savedWords[u.upgrades];
                   return (
-                    <div
-                      key={skill.id}
-                      className={`bg-slate-900/65 border ${style.border} rounded-2xl p-3.5`}
-                    >
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="text-xs sm:text-sm font-bold text-slate-100">
-                          {isVi ? skill.labelVi : skill.labelEn}
-                        </span>
-                        <span className={`text-xs font-bold px-2 py-0.5 rounded-lg border font-mono ${style.badge}`}>
-                          {skill.score}/100
-                        </span>
+                    <div key={idx} className="fluently-card p-4 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-1">
+                          <p className="text-xs text-inkMuted">
+                            Bạn nói: <span className="font-bold text-ink">{u.simple}</span>
+                          </p>
+                          <p className="text-sm font-extrabold text-mint">
+                            Gợi ý hay hơn: {u.upgrades}
+                          </p>
+                        </div>
+                        {onSaveFlashcard && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSaveFlashcard({
+                                word: u.upgrades,
+                                definition: `Nâng cấp cho "${u.simple}"`,
+                                contextSentence: u.example,
+                              });
+                              setSavedWords((prev) => ({ ...prev, [u.upgrades]: true }));
+                            }}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center gap-1 shrink-0 ${
+                              saved ? 'bg-mint-soft text-mint' : 'bg-brand-soft text-brand'
+                            }`}
+                          >
+                            {saved ? <Check className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+                            <span>{saved ? 'Đã lưu' : 'Lưu'}</span>
+                          </button>
+                        )}
                       </div>
-                      <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800/80 my-2">
-                        <div
-                          className={`h-full rounded-full bg-gradient-to-r ${style.bar}`}
-                          style={{ width: `${skill.score}%` }}
-                        />
-                      </div>
-                      <p className="text-xs text-slate-400 leading-relaxed">
-                        {isVi ? skill.detailVi : skill.detailEn}
-                      </p>
+                      <p className="text-[11px] text-inkMuted italic">{u.example}</p>
                     </div>
                   );
                 })}
@@ -849,192 +617,206 @@ export const SessionSummaryModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* CORRECTIONS WITH RETRY DRILL & SAVE TO FLASHCARD */}
-          {(activeTab === 'all' || activeTab === 'details') && (
-            <div className="space-y-4">
-              {realCorrections.length > 0 && (
-                <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4">
-                  <h4 className="text-sm font-bold text-white flex items-center gap-2 mb-3">
-                    <AlertCircle className="w-4 h-4 text-rose-400" />
-                    {isVi
-                      ? `So sánh câu gốc vs câu tự nhiên & Luyện nói lại (${realCorrections.length})`
-                      : `Original vs Natural Phrasing & Retry Drill (${realCorrections.length})`}
-                  </h4>
-                  <div className="space-y-3">
-                    {realCorrections.map((item) => {
-                      const isRecordingThis = retryingId === item.id;
-                      const retry = retryResults[item.id];
-                      const isSaved = !!savedIds[item.id];
-                      return (
-                        <div
-                          key={item.id}
-                          className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 text-xs sm:text-sm space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-                              {item.type}
-                            </span>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() => speakText(item.betterAlternative, 0.9)}
-                                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 text-xs transition"
-                              >
-                                <Volume2 className="w-3.5 h-3.5 text-indigo-400" />
-                                {isVi ? 'Nghe mẫu' : 'Listen'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleRetry(item)}
-                                className={`min-h-[36px] px-2.5 py-1 rounded-lg flex items-center gap-1 text-xs font-semibold transition ${
-                                  isRecordingThis
-                                    ? 'bg-rose-600 text-white animate-pulse'
-                                    : 'bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/40'
-                                }`}
-                              >
-                                {isRecordingThis ? (
-                                  <>
-                                    <Square className="w-3 h-3" />
-                                    {t('summary.retryRecording')}
-                                  </>
-                                ) : (
-                                  <>
-                                    <RotateCcw className="w-3.5 h-3.5" />
-                                    {t('summary.retrySentence')}
-                                  </>
-                                )}
-                              </button>
-                              {onSaveFlashcard && (
-                                <button
-                                  type="button"
-                                  disabled={isSaved}
-                                  onClick={() => handleSaveCorrectionCard(item)}
-                                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 disabled:opacity-60 text-indigo-200 border border-indigo-500/35 flex items-center gap-1 text-xs font-semibold transition"
-                                >
-                                  {isSaved ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
-                                  <span>{isSaved ? t('summary.savedFlashcard') : `${t('summary.saveFlashcard')} (#${roleTag})`}</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
+          {/* SCREEN 5: GRAMMAR */}
+          {step === 'grammar' && (
+            <div className="space-y-5">
+              <div className="flex items-center gap-4 fluently-card p-4">
+                <CircularGoalRing progressPct={grammarScore} size={74} strokeWidth={7} completed={grammarScore >= 85}>
+                  <span className="text-base font-extrabold text-ink">{grammarScore}</span>
+                </CircularGoalRing>
+                <div>
+                  <h2 className="text-lg font-extrabold text-ink">Ngữ pháp</h2>
+                  <p className="text-xs text-inkMuted mt-0.5">
+                    Sửa câu gạch đỏ thành cách diễn đạt tự nhiên hơn.
+                  </p>
+                </div>
+              </div>
 
-                          <div className="text-rose-300/90 line-through font-mono text-xs" dir="ltr">
-                            ❌ {t('feedback.youSaid')}: {item.userSpoke}
-                          </div>
-                          <div className="text-emerald-300 font-semibold font-mono text-xs sm:text-sm" dir="ltr">
-                            ✅ {item.betterAlternative}
-                          </div>
-                          {item.explanation && (
-                            <div className="text-slate-300 text-xs pt-0.5">
-                              💡 {item.explanation}
-                            </div>
-                          )}
-
-                          {retry && (
-                            <div className="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap text-xs">
-                              <span className="text-slate-300" dir="ltr">
-                                {isVi ? 'Bạn vừa nói lại:' : 'Your retry:'} <em>&ldquo;{retry.spoken}&rdquo;</em>
-                              </span>
-                              <span
-                                className={`px-2 py-0.5 rounded-full font-bold border ${
-                                  retry.eval.accuracyPct >= 80
-                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                    : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                                }`}
-                              >
-                                {isVi ? `Độ khớp: ${retry.eval.accuracyPct}%` : `Match: ${retry.eval.accuracyPct}%`}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+              {grammarItems.length === 0 ? (
+                <div className="fluently-card p-6 text-center space-y-2">
+                  <CheckCircle2 className="w-10 h-10 text-mint mx-auto" />
+                  <p className="text-sm font-extrabold text-ink">Ngữ pháp rất chắc chắn!</p>
+                  <p className="text-xs text-inkMuted">
+                    Không phát hiện lỗi ngữ pháp đáng kể nào trong buổi nói này.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {grammarItems.map((g) => (
+                    <div key={g.id} className="fluently-card p-4 space-y-2">
+                      <p className="text-xs line-through text-coral font-semibold">{g.userSpoke}</p>
+                      <p className="text-sm font-extrabold text-mint">{g.betterAlternative}</p>
+                      <p className="text-xs text-inkBody leading-relaxed">{g.explanation}</p>
+                    </div>
+                  ))}
                 </div>
               )}
+            </div>
+          )}
 
-              {/* Strengths & Action Plan */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-emerald-500/5 border border-emerald-500/25 rounded-2xl p-4">
-                  <h4 className="text-xs sm:text-sm font-bold text-emerald-300 flex items-center gap-1.5 mb-2">
-                    <ThumbsUp className="w-4 h-4" />
-                    {t('summary.strengths')}
-                  </h4>
-                  <ul className="space-y-1.5">
-                    {strongestSkills.map((sk) => (
-                      <li key={sk.id} className="text-xs text-slate-300 leading-relaxed">
-                        • <strong className="text-emerald-300">{isVi ? sk.labelVi : sk.labelEn}</strong> ({sk.score}/100):{' '}
-                        {isVi ? sk.detailVi : sk.detailEn}
-                      </li>
-                    ))}
-                    {(isVi ? analytics.strengthsVi : analytics.strengthsEn).map((s, i) => (
-                      <li key={i} className="text-xs text-slate-300 leading-relaxed">
-                        • {s}
-                      </li>
-                    ))}
-                  </ul>
+          {/* SCREEN 6: FLUENCY (WPM SLIDER & FILLERS) */}
+          {step === 'fluency' && (
+            <div className="space-y-5">
+              <div className="flex items-center gap-4 fluently-card p-4">
+                <CircularGoalRing progressPct={fluencyScore} size={74} strokeWidth={7} completed={fluencyScore >= 85}>
+                  <span className="text-base font-extrabold text-ink">{fluencyScore}</span>
+                </CircularGoalRing>
+                <div>
+                  <h2 className="text-lg font-extrabold text-ink">Độ trôi chảy</h2>
+                  <p className="text-xs text-inkMuted mt-0.5">{analytics.paceLabelVi}</p>
+                </div>
+              </div>
+
+              {/* WPM Slider */}
+              <div className="fluently-card p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-extrabold text-ink">Tốc độ nói của bạn</p>
+                  <span className="text-lg font-extrabold text-brand tabular-nums">
+                    {analytics.wpm} WPM
+                  </span>
                 </div>
 
-                <div className="bg-amber-500/5 border border-amber-500/25 rounded-2xl p-4">
-                  <h4 className="text-xs sm:text-sm font-bold text-amber-300 flex items-center gap-1.5 mb-2">
-                    <TrendingUp className="w-4 h-4" />
-                    {t('summary.focus')}
-                  </h4>
-                  <ul className="space-y-1.5">
-                    {weakestSkills.map((sk) => (
-                      <li key={sk.id} className="text-xs text-slate-300 leading-relaxed">
-                        • <strong className="text-amber-300">{isVi ? sk.labelVi : sk.labelEn}</strong> ({sk.score}/100):{' '}
-                        {isVi ? sk.detailVi : sk.detailEn}
-                      </li>
-                    ))}
-                    {(isVi ? analytics.actionPlanVi : analytics.actionPlanEn).map((s, i) => (
-                      <li key={i} className="text-xs text-slate-300 leading-relaxed">
-                        • {s}
-                      </li>
-                    ))}
-                  </ul>
+                <div className="relative pt-4 pb-1">
+                  <div
+                    className="absolute -top-1 -translate-x-1/2 text-[10px] font-extrabold text-brand"
+                    style={{ left: `${wpmPos}%` }}
+                  >
+                    ▼
+                  </div>
+                  <div className="h-3 rounded-full bg-gradient-to-r from-amber-400 via-emerald-500 to-rose-400" />
+                  <div
+                    className="absolute top-2.5 -translate-x-1/2 w-5 h-5 rounded-full bg-card border-2 border-brand shadow"
+                    style={{ left: `${wpmPos}%` }}
+                  />
                 </div>
+
+                <div className="flex justify-between text-[11px] font-bold text-inkMuted">
+                  <span>Chậm 110</span>
+                  <span className="text-mint font-extrabold">Vừa đẹp</span>
+                  <span>Nhanh 160</span>
+                </div>
+              </div>
+
+              {/* Fillers Card */}
+              <div className="fluently-card p-5 flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-extrabold text-ink">Từ đệm (um, uh, like...)</p>
+                  <p className="text-xs text-inkMuted mt-0.5">
+                    {analytics.topFillers.length > 0
+                      ? `Hay lặp: ${analytics.topFillers.join(', ')}`
+                      : 'Rất tự nhiên, ít từ đệm!'}
+                  </p>
+                </div>
+                <span className="text-2xl font-extrabold text-ink tabular-nums">
+                  {analytics.fillerCount}
+                </span>
               </div>
             </div>
           )}
-        </div>
+        </main>
 
-        {/* Sticky Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800 shrink-0 pb-[env(safe-area-inset-bottom)]">
-          <div className="flex items-center gap-2">
+        {/* FULL-WIDTH BOTTOM CTA */}
+        {step !== 'rate' && step !== 'analyzing' && (
+          <footer
+            className="px-5 pt-2 shrink-0"
+            style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+          >
             <button
-              onClick={handleCopyReport}
-              className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition"
+              type="button"
+              onClick={handleContinue}
+              className={`w-full min-h-[52px] rounded-2xl font-extrabold text-sm flex items-center justify-center gap-2 shadow-brand-soft transition active:scale-[0.98] ${
+                step === 'fluency'
+                  ? 'bg-gradient-to-r from-[#FF6B35] to-[#F59E0B] text-white'
+                  : 'bg-brand hover:bg-brand-hover text-white'
+              }`}
             >
-              {copiedReport ? (
+              {step === 'fluency' ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  {isVi ? 'Đã chép!' : 'Copied!'}
+                  <Flame className="w-4 h-4 fill-white" />
+                  <span>Hoàn tất</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-indigo-400" />
-                  {isVi ? 'Chép báo cáo' : 'Copy'}
+                  <span>Tiếp tục</span>
+                  <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>
-            <button
-              onClick={handleDownloadReport}
-              className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition"
-            >
-              <Download className="w-3.5 h-3.5 text-emerald-400" />
-              {isVi ? 'Tải .md' : 'Download'}
-            </button>
-          </div>
-
-          <button
-            onClick={onClose}
-            className="min-h-[48px] px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition"
-          >
-            {isVi ? 'Đóng & Quay lại' : t('settings.done')}
-          </button>
-        </div>
+          </footer>
+        )}
       </div>
+
+      {/* PRONUNCIATION RETRY BOTTOM SHEET */}
+      {activeDrill && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-card rounded-t-[28px] border-t border-line p-5 pb-8 space-y-4 shadow-fluently-lg">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-ink">{activeDrill.word}</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  stopDrillMic();
+                  setActiveDrill(null);
+                }}
+                className="w-9 h-9 rounded-full bg-cardMuted text-inkMuted flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-cardMuted p-4 space-y-1.5">
+              <p className="text-sm font-bold text-ink leading-relaxed">"{activeDrill.sentence}"</p>
+              <p className="text-xs text-inkMuted">{activeDrill.explanation}</p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => speakText(activeDrill.sentence, 0.85)}
+                className="min-h-[44px] rounded-2xl bg-brand-soft text-brand text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <Volume2 className="w-4 h-4" />
+                <span>Nghe Gia sư</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => drillSpokenText && speakText(drillSpokenText, 1.0)}
+                disabled={!drillSpokenText}
+                className="min-h-[44px] rounded-2xl bg-cardMuted border border-line disabled:opacity-45 text-ink text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <Volume2 className="w-4 h-4" />
+                <span>Bạn vừa đọc</span>
+              </button>
+            </div>
+
+            {drillSpokenText && (
+              <p className="text-xs text-center text-inkMuted italic">
+                Bạn đọc: "{drillSpokenText}"
+              </p>
+            )}
+
+            {drillPassed ? (
+              <div className="rounded-2xl bg-mint-soft border border-mint/30 py-3.5 text-center text-emerald-700 dark:text-emerald-300 text-sm font-extrabold flex items-center justify-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-mint" />
+                <span>Bạn làm được rồi! ✓</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={isListeningDrill ? stopDrillMic : startDrillMic}
+                className={`w-full min-h-[50px] rounded-2xl font-extrabold text-sm flex items-center justify-center gap-2 transition ${
+                  isListeningDrill
+                    ? 'bg-coral text-white'
+                    : 'bg-brand text-white shadow-brand-soft'
+                }`}
+              >
+                {isListeningDrill ? <Square className="w-4 h-4 fill-white" /> : <Mic className="w-4 h-4" />}
+                <span>{isListeningDrill ? 'Đang nghe... (Chạm để dừng)' : 'Bấm Mic để đọc lại'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

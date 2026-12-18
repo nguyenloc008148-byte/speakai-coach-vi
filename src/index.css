@@ -3,14 +3,14 @@
 @tailwind utilities;
 
 :root {
-  --bg-canvas: #F6F8FB;
+  --bg-canvas: #F5F7FB;
   --bg-card: #FFFFFF;
   --bg-card-muted: #F1F5F9;
   --border-line: #E6EBF2;
   --text-ink: #0F172A;
   --text-body: #334155;
   --text-muted: #64748B;
-  --brand-soft: #EAF2FF;
+  --brand-soft: #EBF2FF;
   --streak-soft: #FFF1EB;
   --mint-soft: #ECFDF5;
   --sun-soft: #FFFBEB;
@@ -19,14 +19,14 @@
 }
 
 html.dark {
-  --bg-canvas: #0F141E;
-  --bg-card: #161D2B;
-  --bg-card-muted: #1E2738;
-  --border-line: #273247;
+  --bg-canvas: #0B0D14;
+  --bg-card: #131722;
+  --bg-card-muted: #1B2131;
+  --border-line: #232B3E;
   --text-ink: #F8FAFC;
   --text-body: #CBD5E1;
   --text-muted: #94A3B8;
-  --brand-soft: rgba(0, 102, 255, 0.16);
+  --brand-soft: rgba(37, 99, 235, 0.18);
   --streak-soft: rgba(255, 107, 53, 0.16);
   --mint-soft: rgba(16, 185, 129, 0.16);
   --sun-soft: rgba(245, 158, 11, 0.16);

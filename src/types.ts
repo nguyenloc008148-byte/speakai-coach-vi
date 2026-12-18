@@ -35,7 +35,7 @@ export type ReportStatus = 'idle' | 'loading' | 'ready' | 'failed';
 
 export type InterviewType = 'hr_screening' | 'technical_domain' | 'behavioral_star';
 export type TargetLevel = 'B1' | 'B2' | 'C1';
-export type SpeechSpeed = 0.85 | 1.0 | 1.15;
+export type SpeechSpeed = 0.7 | 0.85 | 1.0 | 1.15;
 
 export interface InterviewConfig {
   position: string;
@@ -155,7 +155,7 @@ export interface SessionHistoryEntry {
   vocabCards?: VocabCard[];
 }
 
-export type AppTab = 'home' | 'practice' | 'journey' | 'progress';
+export type AppTab = 'practice' | 'progress' | 'history' | 'more';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -240,7 +240,7 @@ export interface PlacementReport {
 }
 
 export type RoadmapDurationMonths = 1 | 2 | 3;
-export type DailyGoalMinutes = 5 | 10 | 15 | 20 | 30;
+export type DailyGoalMinutes = 5 | 7 | 10 | 14 | 15 | 20 | 30;
 export type FocusGoalId =
   | 'daily_comm'
   | 'workplace'

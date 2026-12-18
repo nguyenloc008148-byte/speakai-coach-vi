@@ -127,7 +127,10 @@ export function parseBackupJson(rawText: string): ParsedBackupResult | ParsedBac
           roadmap: hasRoadmap ? data.roadmap : null,
           speechAnalyses,
           dailyGoalMinutes:
+            data.dailyGoalMinutes === 5 ||
+            data.dailyGoalMinutes === 7 ||
             data.dailyGoalMinutes === 10 ||
+            data.dailyGoalMinutes === 14 ||
             data.dailyGoalMinutes === 15 ||
             data.dailyGoalMinutes === 20 ||
             data.dailyGoalMinutes === 30

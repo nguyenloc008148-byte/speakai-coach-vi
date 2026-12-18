@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGeminiLive, VOCAB_STORAGE_KEY, HISTORY_STORAGE_KEY } from './hooks/useGeminiLive';
 import { BottomNav } from './components/BottomNav';
-import { HomeTab } from './components/HomeTab';
-import { PracticeTab } from './components/PracticeTab';
-import { JourneyTab } from './components/JourneyTab';
-import { ProgressTab } from './components/ProgressTab';
+import { PracticeHomeTab } from './components/PracticeHomeTab';
+import { ProgressModulesTab } from './components/ProgressModulesTab';
+import { HistoryMeetingsTab } from './components/HistoryMeetingsTab';
+import { MoreSettingsTab } from './components/MoreSettingsTab';
+import { LiveCallScreen } from './components/LiveCallScreen';
+import { ApiKeyWizardModal } from './components/ApiKeyWizardModal';
 import { PlacementModal } from './components/PlacementModal';
-import { RoadmapModal } from './components/RoadmapModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { AuthModal } from './components/AuthModal';
-import { SettingsModal } from './components/SettingsModal';
-import { FreeKeyGuideModal } from './components/FreeKeyGuideModal';
 import { SessionSummaryModal } from './components/SessionSummaryModal';
-import { HistoryModal } from './components/HistoryModal';
 import { ConfettiBurst } from './components/FluentlyEffects';
 import {
   AppTab,
@@ -26,7 +24,7 @@ import {
   OnboardingProfile,
   PlacementReport,
   ProviderSettings,
-  RoadmapTask,
+  RoadmapDurationMonths,
   SpeechAnalysisEntry,
   SupportLevel,
   ThemeMode,
@@ -38,7 +36,6 @@ import {
   isVoiceCapable,
   findProvider,
 } from './services/providers';
-import { PRACTICE_TOPICS, buildCustomTopic, getSuggestedCategoriesForRole } from './services/topics';
 import {
   INTERVIEW_CONFIG_STORAGE_KEY,
   buildInterviewPrompt,
@@ -65,12 +62,10 @@ import {
   savePlacementSkipped,
   saveRoadmap,
   saveSpeechAnalysesList,
-  saveSpeechAnalysis,
 } from './services/learning-store';
 import {
   adaptRoadmapAfterActivity,
   generateLearningRoadmap,
-  markRoadmapTaskCompleted,
   suggestTargetCefr,
 } from './services/roadmap-generator';
 import {
@@ -109,82 +104,42 @@ import {
   pushCloudSnapshot,
 } from './services/cloud-sync';
 import { parseBackupJson, serializeBackup } from './utils/backup';
-import { useT, useLang } from './i18n/store';
-import {
-  Settings,
-  KeyRound,
-  Download,
-  UserCircle2,
-  Cloud,
-} from 'lucide-react';
 
 const PREFS_STORAGE_KEY = 'speakai_prefs';
 
-const ALL_ROLE_IDS: CoachRole[] = [
-  'job_interview',
-  'workplace_comm',
-  'ielts_examiner',
-  'friendly_chat',
-  'shadowing_coach',
-  'pronunciation_drill',
-  'roleplay_scenario',
-  'debate_partner',
-  'storytelling',
-  'vocabulary_builder',
-];
+const MODE_LABELS: Record<CoachRole, string> = {
+  friendly_chat: 'Gia sư 1-1',
+  vocabulary_builder: 'Luyện Từ vựng',
+  job_interview: 'Phỏng vấn xin việc',
+  workplace_comm: 'Giao tiếp công sở',
+  ielts_examiner: 'Luyện thi IELTS',
+  debate_partner: 'Tranh luận AI',
+  shadowing_coach: 'Shadowing',
+  pronunciation_drill: 'Phát âm',
+  roleplay_scenario: 'Nhập vai',
+  storytelling: 'Kể chuyện',
+};
 
-function loadPrefs(): {
-  role: CoachRole;
-  voice: string;
-  topicId: string;
-  customTopic: string;
-  vietnameseHints: boolean;
-  fromUrlRole: boolean;
-} {
+function loadInitialVoice(): string {
   try {
-    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    const urlRole = params?.get('role') as CoachRole | null;
-    const validUrlRole = urlRole && ALL_ROLE_IDS.includes(urlRole) ? urlRole : null;
-
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
-    return {
-      role: validUrlRole || parsed.role || 'friendly_chat',
-      voice: parsed.voice || 'Aoede',
-      topicId: parsed.topicId || 'free',
-      customTopic: parsed.customTopic || '',
-      vietnameseHints: parsed.vietnameseHints !== undefined ? Boolean(parsed.vietnameseHints) : true,
-      fromUrlRole: Boolean(validUrlRole),
-    };
+    return parsed.voice || 'Aoede';
   } catch {
-    return {
-      role: 'friendly_chat',
-      voice: 'Aoede',
-      topicId: 'free',
-      customTopic: '',
-      vietnameseHints: true,
-      fromUrlRole: false,
-    };
+    return 'Aoede';
   }
 }
 
 export default function App() {
-  const t = useT();
-  const [lang, setLangState] = useLang();
-  const isVi = lang === 'vi';
-
-  const initialPrefs = useMemo(loadPrefs, []);
-  const [activeTab, setActiveTab] = useState<AppTab>(initialPrefs.fromUrlRole ? 'practice' : 'home');
+  const [activeTab, setActiveTab] = useState<AppTab>('practice');
   const [themeMode, setThemeMode] = useState<ThemeMode>(loadThemeMode);
   const [settings, setSettings] = useState<ProviderSettings>(loadProviderSettings);
-  const [role, setRole] = useState<CoachRole>(initialPrefs.role);
-  const [voice, setVoice] = useState(initialPrefs.voice);
-  const [topicId, setTopicId] = useState<string>(initialPrefs.topicId);
-  const [customTopicText, setCustomTopicText] = useState<string>(initialPrefs.customTopic);
-  const [vietnameseHints, setVietnameseHints] = useState<boolean>(initialPrefs.vietnameseHints);
+  const [role, setRole] = useState<CoachRole>('friendly_chat');
+  const [voice, setVoice] = useState<string>(loadInitialVoice);
+  const [activeModeLabel, setActiveModeLabel] = useState<string>('Gia sư 1-1');
   const [interviewConfig, setInterviewConfig] = useState<InterviewConfig>(loadInterviewConfig);
 
-  // Fluently Learning, Onboarding, Gamification & Level-Support State
+  // Learning, Onboarding, Gamification & Level-Support State
   const [onboarding, setOnboarding] = useState<OnboardingProfile>(loadOnboardingProfile);
   const [gamification, setGamification] = useState<GamificationState>(() => loadGamificationState());
   const [placements, setPlacements] = useState<PlacementReport[]>(loadPlacementReports);
@@ -194,7 +149,6 @@ export default function App() {
   const [supportLevel, setSupportLevel] = useState<SupportLevel>(() =>
     loadSupportLevel(loadPlacementReports()[0]?.cefrLevel),
   );
-  const [sessionActiveSeconds, setSessionActiveSeconds] = useState<number>(0);
   const [confettiTrigger, setConfettiTrigger] = useState<number>(0);
 
   // Firebase Auth & Offline-first Cloud Sync State
@@ -204,28 +158,20 @@ export default function App() {
   const [cloudCacheForMerge, setCloudCacheForMerge] = useState<CloudLearningSnapshot | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
-  // Modals & Drawers
+  // Modals
+  const [isApiKeyWizardOpen, setIsApiKeyWizardOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isKeyGuideOpen, setIsKeyGuideOpen] = useState(false);
-  const [quickPresetId, setQuickPresetId] = useState<string | null>(null);
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isPlacementOpen, setIsPlacementOpen] = useState(false);
   const [isReassessmentMode, setIsReassessmentMode] = useState(false);
-  const [isRoadmapOpen, setIsRoadmapOpen] = useState(false);
-  const [showShadowStudio, setShowShadowStudio] = useState<boolean>(
-    initialPrefs.role === 'shadowing_coach' || initialPrefs.role === 'pronunciation_drill',
+
+  // Pending action if user tried to call/test without an API key
+  const pendingActionRef = useRef<null | (() => void)>(null);
+
+  const hasApiKey = useMemo(
+    () => settings.providers.some((p) => p.keys && p.keys.length > 0),
+    [settings.providers],
   );
-  const [showPhraseBooster, setShowPhraseBooster] = useState<boolean>(false);
-  const [showQuickHint, setShowQuickHint] = useState<boolean>(false);
-  const [pinnedShadowText, setPinnedShadowText] = useState<string | null>(null);
 
-  // PWA install prompt
-  const [deferredPwaPrompt, setDeferredPwaPrompt] = useState<any>(null);
-  const [isStandalone, setIsStandalone] = useState<boolean>(false);
-  const [pwaInstallHint, setPwaInstallHint] = useState<string | null>(null);
-
-  // Apply theme mode on mount & change
   useEffect(() => {
     applyThemeMode(themeMode);
   }, [themeMode]);
@@ -236,60 +182,12 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const checkStandalone = () => {
-      const standalone =
-        window.matchMedia?.('(display-mode: standalone)').matches ||
-        (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
-        window.parent !== window;
-      setIsStandalone(standalone);
-    };
-    checkStandalone();
-
-    const onBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPwaPrompt(e);
-    };
-    const onAppInstalled = () => {
-      setDeferredPwaPrompt(null);
-      setIsStandalone(true);
-      setPwaInstallHint(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
-    window.addEventListener('appinstalled', onAppInstalled);
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', onAppInstalled);
-    };
-  }, []);
-
-  const handleInstallPwa = async () => {
-    if (deferredPwaPrompt) {
-      deferredPwaPrompt.prompt();
-      const choice = await deferredPwaPrompt.userChoice.catch(() => null);
-      if (choice?.outcome === 'accepted') {
-        setDeferredPwaPrompt(null);
-      }
-      return;
-    }
-    setPwaInstallHint(
-      isVi
-        ? '📲 Cài thủ công trên Android Chrome: bấm menu (⋮) góc trên phải → chọn "Cài đặt ứng dụng" hoặc "Thêm vào Màn hình chính". Trên iOS Safari: bấm Chia sẻ → "Thêm vào MH chính".'
-        : '📲 Manual install on Android Chrome: tap menu (⋮) → "Install App" or "Add to Home Screen". On iOS Safari: Share → "Add to Home Screen".',
-    );
-  };
-
-  useEffect(() => {
     try {
-      localStorage.setItem(
-        PREFS_STORAGE_KEY,
-        JSON.stringify({ role, voice, topicId, customTopic: customTopicText, vietnameseHints }),
-      );
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ role, voice }));
     } catch {
       // ignore storage errors
     }
-  }, [role, voice, topicId, customTopicText, vietnameseHints]);
+  }, [role, voice]);
 
   const handleInterviewConfigChange = (next: InterviewConfig) => {
     setInterviewConfig(next);
@@ -349,13 +247,10 @@ export default function App() {
     sessionMode,
     isConnected,
     error,
-    clearError,
     notice,
-    clearNotice,
     isTalking,
     isProcessing,
     isPaused,
-    togglePause,
     isMuted,
     toggleMute,
     micVolume,
@@ -368,7 +263,6 @@ export default function App() {
     historyEntries,
     clearHistory,
     replaceHistoryEntries,
-    openHistoricalReport,
     feedbackLogs,
     transcript,
     sessionSeconds,
@@ -378,11 +272,10 @@ export default function App() {
     report,
     reportStatus,
     startSession,
-    sendTextMessage,
     endSession,
   } = useGeminiLive(settings, updateSettings);
 
-  // Active Speaking Time Tracker: increments ONLY when user is genuinely speaking!
+  // Active Speaking Time Tracker (real speaking seconds only)
   const recordActiveSeconds = useCallback((seconds: number) => {
     if (seconds <= 0) return;
     setGamification((prev) => {
@@ -393,28 +286,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isConnected) {
-      setSessionActiveSeconds(0);
-      return;
-    }
+    if (!isConnected) return;
     const timer = window.setInterval(() => {
       const userActivelySpeaking =
         sessionMode === 'voice' && !isPaused && !isMuted && !isTalking && micVolume > 0.04;
       if (userActivelySpeaking) {
-        setSessionActiveSeconds((s) => s + 1);
         recordActiveSeconds(1);
       }
     }, 1000);
     return () => clearInterval(timer);
   }, [isConnected, sessionMode, isPaused, isMuted, isTalking, micVolume, recordActiveSeconds]);
 
-  // Compute Streak with Streak Freeze & Achievements
+  // Streak & Achievements
   const streakInfo = useMemo(
     () => computeStreakWithFreeze(gamification, dailyGoalMinutes),
     [gamification, dailyGoalMinutes],
   );
 
-  // Persist streak freeze updates & evaluate achievements
   useEffect(() => {
     const evalRes = evaluateAchievements(
       streakInfo.updatedState,
@@ -449,7 +337,7 @@ export default function App() {
     [gamification, dailyGoalMinutes],
   );
 
-  // Build snapshot helper for Firebase Cloud Sync (NEVER includes API keys!)
+  // Firebase Cloud Sync Snapshot (NEVER includes API keys)
   const buildLocalSnapshot = useCallback(
     (): CloudLearningSnapshot => ({
       schemaVersion: 1,
@@ -486,7 +374,6 @@ export default function App() {
     [replaceHistoryEntries, replaceVocabCards],
   );
 
-  // Subscribe to Firebase Auth changes
   useEffect(() => {
     const unsub = subscribeAuthChanges(async (user) => {
       setAuthUser(user);
@@ -518,7 +405,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Offline-first debounced background sync to Firestore whenever signed in
   const syncTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (!authUser || authUser.isGuest || pendingGuestMerge) return;
@@ -552,9 +438,7 @@ export default function App() {
   };
 
   const handleSkipGuestMerge = () => {
-    if (cloudCacheForMerge) {
-      applySnapshotToLocal(cloudCacheForMerge);
-    }
+    if (cloudCacheForMerge) applySnapshotToLocal(cloudCacheForMerge);
     setPendingGuestMerge(false);
     setSyncStatus('synced');
   };
@@ -570,7 +454,7 @@ export default function App() {
     }
   };
 
-  // Adaptive Roadmap: auto-mark today's task done & inject recurring mistakes when a new session is recorded
+  // Adaptive Roadmap sync after sessions
   const prevHistoryCountRef = useRef<number>(historyEntries.length);
   useEffect(() => {
     if (historyEntries.length > prevHistoryCountRef.current && roadmap) {
@@ -580,12 +464,7 @@ export default function App() {
         .filter(Boolean)
         .slice(0, 3);
       const updated = adaptRoadmapAfterActivity(roadmap, {
-        action:
-          latest?.role === 'shadowing_coach'
-            ? 'shadowing'
-            : latest?.role === 'pronunciation_drill'
-              ? 'pronunciation'
-              : 'voice_session',
+        action: 'voice_session',
         role: latest?.role,
         newMistakeNotes: mistakeNotes,
       });
@@ -595,17 +474,7 @@ export default function App() {
     prevHistoryCountRef.current = historyEntries.length;
   }, [historyEntries, roadmap]);
 
-  useEffect(() => {
-    try {
-      if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'SPEAKAI_VOCAB_SYNC', cards: vocabCards }, '*');
-      }
-    } catch {
-      // ignore cross-frame errors
-    }
-  }, [vocabCards]);
-
-  // Derived Fluently analytics
+  // Derived analytics
   const studyMetrics = useMemo(
     () => computeStudyMetrics(historyEntries, speechAnalyses, placements),
     [historyEntries, speechAnalyses, placements],
@@ -622,7 +491,6 @@ export default function App() {
     () => getCurrentCefrAndSkills(placements, progressTimeline),
     [placements, progressTimeline],
   );
-
   const reportProvider = useMemo(
     () =>
       findProvider(settings, settings.reportProviderId) ||
@@ -632,82 +500,85 @@ export default function App() {
     [settings],
   );
 
-  const handleRoleChange = (nextRole: CoachRole) => {
-    setRole(nextRole);
-    if (nextRole === 'shadowing_coach' || nextRole === 'pronunciation_drill') {
-      setShowShadowStudio(true);
-    }
-    const nextCats = getSuggestedCategoriesForRole(nextRole);
-    const nextAvailable = PRACTICE_TOPICS.filter((tp) => nextCats.includes(tp.category));
-    if (topicId !== 'custom_topic' && !nextAvailable.some((tp) => tp.id === topicId)) {
-      const preferred = nextAvailable.find((tp) => tp.id !== 'free') || nextAvailable[0];
-      setTopicId(preferred ? preferred.id : 'free');
-    }
-  };
-
-  const allowedCategories = getSuggestedCategoriesForRole(role);
-  const availableTopics = PRACTICE_TOPICS.filter((tp) => allowedCategories.includes(tp.category));
-  const selectedTopic =
-    topicId === 'custom_topic'
-      ? buildCustomTopic(customTopicText)
-      : availableTopics.find((tp) => tp.id === topicId) || PRACTICE_TOPICS[0];
-
-  const getActiveTopicTitle = () => {
-    if (role === 'job_interview' && interviewConfig.position.trim()) {
-      return `${interviewConfig.position.trim()} (${interviewConfig.targetLevel})`;
-    }
-    return selectedTopic.id === 'free'
-      ? undefined
-      : isVi
-        ? selectedTopic.titleVi || selectedTopic.title
-        : selectedTopic.title;
-  };
-
-  const buildEffectivePrompt = () => {
-    const interestsList = [...onboarding.interests, onboarding.customInterest].filter(Boolean).join(', ');
-    const recentMistakeNote =
-      recurringMistakes.length > 0
-        ? `User's recent recurring mistake to gently weave in for practice: "${recurringMistakes[0].pattern}".`
-        : '';
-    const personaNote = `You are ${onboarding.tutorName}, a warm Fluently-style AI English speaking coach. User interests: ${interestsList || 'daily life & career'}. Correction style: ${onboarding.correctionStyle === 'gentle_end_of_turn' ? 'gentle brief tip at end of turn' : 'save corrections for end of session to preserve flow'}. ${recentMistakeNote}`;
-
-    if (role === 'job_interview') {
-      const customBrief = buildInterviewPrompt(interviewConfig);
-      return `${personaNote}\n\n${selectedTopic.prompt ? `${customBrief}\n\n${selectedTopic.prompt}` : customBrief}`;
-    }
-    return selectedTopic.prompt ? `${personaNote}\n\n${selectedTopic.prompt}` : personaNote;
-  };
-
-  const sessionOptions = {
-    vietnameseHints,
-    speechSpeed: role === 'job_interview' ? interviewConfig.speechSpeed : onboarding.speechSpeed,
-    interviewConfig: role === 'job_interview' ? interviewConfig : undefined,
-  };
-
-  const handleStartVoice = () => {
-    setActiveTab('practice');
-    startSession(role, voice, buildEffectivePrompt(), getActiveTopicTitle(), 'voice', sessionOptions);
-  };
-
-  const handleStartTextChat = () => {
-    setActiveTab('practice');
-    startSession(role, voice, buildEffectivePrompt(), getActiveTopicTitle(), 'text', sessionOptions);
-  };
-
-  const handleSendText = (text: string) => {
-    sendTextMessage(text, role, voice, buildEffectivePrompt(), getActiveTopicTitle(), sessionOptions);
-    // Estimate ~6s active speaking/composition credit for text-chat fallback
-    recordActiveSeconds(6);
-  };
-
-  const handleShadowFromTranscript = (text: string) => {
-    setPinnedShadowText(text);
-    setShowShadowStudio(true);
-  };
-
   const handleSupportLevelChange = (lvl: SupportLevel) => {
     setSupportLevel(lvl);
     saveSupportLevel(lvl);
+  };
+
+  const handleUpdateOnboarding = (next: OnboardingProfile) => {
+    setOnboarding(next);
+    saveOnboardingProfile(next);
+  };
+
+  const handleChangeDailyGoal = (minutes: DailyGoalMinutes) => {
+    setDailyGoalMinutes(minutes);
+    saveDailyGoalMinutes(minutes);
+    handleUpdateOnboarding({ ...onboarding, dailyGoalMinutes: minutes });
+  };
+
+  const handleChangeRoadmapMonths = (months: RoadmapDurationMonths) => {
+    handleUpdateOnboarding({ ...onboarding, roadmapMonths: months });
+    const startCefr = placements[0]?.cefrLevel || currentLevelInfo.cefr || 'B1';
+    const nextMap = generateLearningRoadmap({
+      durationMonths: months,
+      dailyMinutes: dailyGoalMinutes,
+      focusGoals: ['workplace', 'daily_comm'],
+      startCefr,
+      targetCefr: suggestTargetCefr(startCefr, months),
+      placement: placements[0] || null,
+      recurringMistakes,
+    });
+    setRoadmap(nextMap);
+    saveRoadmap(nextMap);
+  };
+
+  // Start a voice call with automatic API Key Wizard guard
+  const launchVoiceCall = (targetRole: CoachRole, customTopic?: string) => {
+    const startNow = () => {
+      setRole(targetRole);
+      const label = customTopic || MODE_LABELS[targetRole] || 'Gia sư AI';
+      setActiveModeLabel(label);
+
+      const interestsList = [...onboarding.interests, onboarding.customInterest].filter(Boolean).join(', ');
+      const recentMistakeNote =
+        recurringMistakes.length > 0
+          ? `User's recent recurring mistake to gently practice: "${recurringMistakes[0].pattern}".`
+          : '';
+      const personaNote = `You are ${onboarding.tutorName}, a warm Fluently-style AI English speaking coach. User interests: ${interestsList || 'daily life & career'}. Correction style: ${onboarding.correctionStyle === 'gentle_end_of_turn' ? 'gentle brief tip at end of turn' : 'save corrections for end of session'}. ${recentMistakeNote}`;
+
+      let prompt = personaNote;
+      if (targetRole === 'job_interview') {
+        prompt = `${personaNote}\n\n${buildInterviewPrompt(interviewConfig)}`;
+      } else if (customTopic) {
+        prompt = `${personaNote}\n\nFocus this speaking session on the topic: "${customTopic}". Start with a warm, engaging opening question.`;
+      }
+
+      startSession(targetRole, voice, prompt, label, 'voice', {
+        vietnameseHints: supportLevel !== 'advanced',
+        speechSpeed: onboarding.speechSpeed,
+        interviewConfig: targetRole === 'job_interview' ? interviewConfig : undefined,
+      });
+    };
+
+    if (!hasApiKey) {
+      pendingActionRef.current = startNow;
+      setIsApiKeyWizardOpen(true);
+      return;
+    }
+    startNow();
+  };
+
+  const launchPlacementTest = (reassessment = false) => {
+    const openNow = () => {
+      setIsReassessmentMode(reassessment);
+      setIsPlacementOpen(true);
+    };
+    if (!hasApiKey) {
+      pendingActionRef.current = openNow;
+      setIsApiKeyWizardOpen(true);
+      return;
+    }
+    openNow();
   };
 
   const handleCompleteOnboarding = (profile: OnboardingProfile, startPlacementNow: boolean) => {
@@ -717,7 +588,6 @@ export default function App() {
     saveDailyGoalMinutes(profile.dailyGoalMinutes);
     setIsOnboardingOpen(false);
 
-    // Auto-generate personalized local roadmap immediately so Journey tab is never empty
     const mappedGoals: FocusGoalId[] = profile.goals.filter((g): g is FocusGoalId =>
       ['daily_comm', 'workplace', 'job_interview', 'ielts', 'pronunciation_fillers'].includes(g),
     );
@@ -736,9 +606,30 @@ export default function App() {
     handleSupportLevelChange(cefrToSupportLevel(startCefr));
 
     if (startPlacementNow) {
-      setIsReassessmentMode(false);
-      setIsPlacementOpen(true);
+      launchPlacementTest(false);
     }
+  };
+
+  const handlePlacementComplete = (newReport: PlacementReport) => {
+    const nextList = savePlacementReport(newReport);
+    setPlacements(nextList);
+    savePlacementSkipped(false);
+    handleSupportLevelChange(cefrToSupportLevel(newReport.cefrLevel));
+    setConfettiTrigger((c) => c + 1);
+    if (roadmap && newReport.isReassessment) {
+      const adapted = adaptRoadmapAfterActivity(roadmap, { action: 'reassessment' });
+      setRoadmap(adapted);
+      saveRoadmap(adapted);
+    }
+  };
+
+  const handleClaimQuest = (questId: 'speak_goal' | 'retry_drill' | 'mini_or_flash', xpReward: number) => {
+    setGamification((prev) => {
+      const next = claimQuestReward(prev, questId, xpReward);
+      saveGamificationState(next);
+      return next;
+    });
+    setConfettiTrigger((c) => c + 1);
   };
 
   const handleCompleteRetryDrill = () => {
@@ -755,91 +646,6 @@ export default function App() {
     });
   };
 
-  const handleCompleteMiniGame = (activeSec: number, xpEarned: number) => {
-    setGamification((prev) => {
-      const withTime = addActiveSpeakingSeconds(prev, activeSec);
-      const next: GamificationState = {
-        ...withTime,
-        xp: withTime.xp + xpEarned,
-        dailyMiniGameOrFlashcardCount: withTime.dailyMiniGameOrFlashcardCount + 1,
-        totalMiniGames: withTime.totalMiniGames + 1,
-      };
-      saveGamificationState(next);
-      return next;
-    });
-    setConfettiTrigger((c) => c + 1);
-  };
-
-  const handleClaimQuest = (questId: 'speak_goal' | 'retry_drill' | 'mini_or_flash', xpReward: number) => {
-    setGamification((prev) => {
-      const next = claimQuestReward(prev, questId, xpReward);
-      saveGamificationState(next);
-      return next;
-    });
-    setConfettiTrigger((c) => c + 1);
-  };
-
-  const handleLaunchRoadmapTask = (task: RoadmapTask) => {
-    if (task.action === 'reassessment') {
-      setIsReassessmentMode(true);
-      setIsPlacementOpen(true);
-      return;
-    }
-    if (task.action === 'speech_analyzer' || task.action === 'flashcards') {
-      setActiveTab('progress');
-      return;
-    }
-    if (task.action === 'shadowing') {
-      handleRoleChange('shadowing_coach');
-      setShowShadowStudio(true);
-      setActiveTab('practice');
-      return;
-    }
-    if (task.action === 'pronunciation') {
-      handleRoleChange('pronunciation_drill');
-      setShowShadowStudio(true);
-      setActiveTab('practice');
-      return;
-    }
-    if (task.role) handleRoleChange(task.role);
-    if (task.topicId) setTopicId(task.topicId);
-    setActiveTab('practice');
-  };
-
-  const handleToggleRoadmapTask = (dayNumber: number, taskId: string, completed: boolean) => {
-    if (!roadmap) return;
-    const next = markRoadmapTaskCompleted(roadmap, dayNumber, taskId, completed);
-    setRoadmap(next);
-    saveRoadmap(next);
-  };
-
-  const handlePlacementComplete = (newReport: PlacementReport) => {
-    const nextList = savePlacementReport(newReport);
-    setPlacements(nextList);
-    savePlacementSkipped(false);
-    handleSupportLevelChange(cefrToSupportLevel(newReport.cefrLevel));
-    setConfettiTrigger((c) => c + 1);
-    if (roadmap && newReport.isReassessment) {
-      const adapted = adaptRoadmapAfterActivity(roadmap, { action: 'reassessment' });
-      setRoadmap(adapted);
-      saveRoadmap(adapted);
-    }
-  };
-
-  const handleAnalysisComplete = (entry: SpeechAnalysisEntry) => {
-    const next = saveSpeechAnalysis(entry);
-    setSpeechAnalyses(next);
-    recordActiveSeconds(Math.max(15, entry.durationSeconds || 30));
-    if (roadmap) {
-      const adapted = adaptRoadmapAfterActivity(roadmap, {
-        action: 'speech_analyzer',
-        newMistakeNotes: entry.recurringWeaknesses.slice(0, 2),
-      });
-      setRoadmap(adapted);
-      saveRoadmap(adapted);
-    }
-  };
-
   const handleExportBackup = (includeApiKeys: boolean) => {
     const json = serializeBackup({
       includeApiKeys,
@@ -850,7 +656,7 @@ export default function App() {
       speechAnalyses,
       dailyGoalMinutes,
       interviewConfig,
-      prefs: { role, voice, topicId, customTopic: customTopicText, vietnameseHints },
+      prefs: { role, voice, topicId: 'free', customTopic: '', vietnameseHints: true },
       providers: includeApiKeys ? settings : undefined,
     });
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
@@ -864,9 +670,7 @@ export default function App() {
 
   const handleImportBackup = (rawJson: string): { ok: boolean; message: string } => {
     const parsed = parseBackupJson(rawJson);
-    if (!parsed.ok) {
-      return { ok: false, message: parsed.error };
-    }
+    if (!parsed.ok) return { ok: false, message: parsed.error };
     const d = parsed.payload.data;
     if (d.history) replaceHistoryEntries(d.history);
     if (d.vocab) replaceVocabCards(d.vocab);
@@ -886,17 +690,11 @@ export default function App() {
       setDailyGoalMinutes(d.dailyGoalMinutes);
       saveDailyGoalMinutes(d.dailyGoalMinutes);
     }
-    if (d.interviewConfig) {
-      handleInterviewConfigChange(d.interviewConfig);
-    }
-    if (d.providers && d.providers.providers?.length) {
-      updateSettings(d.providers);
-    }
+    if (d.interviewConfig) handleInterviewConfigChange(d.interviewConfig);
+    if (d.providers && d.providers.providers?.length) updateSettings(d.providers);
     return {
       ok: true,
-      message: isVi
-        ? `Đã khôi phục thành công: ${parsed.summary.historyCount} buổi nói, ${parsed.summary.vocabCount} flashcard, ${parsed.summary.placementCount} bài test${parsed.summary.hasRoadmap ? ', lộ trình học' : ''}.`
-        : `Restored ${parsed.summary.historyCount} sessions, ${parsed.summary.vocabCount} flashcards, and ${parsed.summary.placementCount} placement records.`,
+      message: `Đã khôi phục: ${parsed.summary.historyCount} buổi nói, ${parsed.summary.vocabCount} từ vựng.`,
     };
   };
 
@@ -918,7 +716,7 @@ export default function App() {
         ONBOARDING_STORAGE_KEY,
       ].forEach((k) => localStorage.removeItem(k));
     } catch {
-      // ignore storage errors
+      // ignore
     }
     updateSettings({ providers: [], voiceProviderId: null, reportProviderId: null });
     clearVocab();
@@ -929,316 +727,188 @@ export default function App() {
     setDailyGoalMinutes(10);
     setOnboarding(defaultOnboardingProfile());
     setGamification(defaultGamificationState());
-    setIsSettingsOpen(false);
-    setPwaInstallHint(t('settings.wipeDone'));
   };
 
-  const lastCoachQuestion = useMemo(() => {
-    const found = [...transcript].reverse().find((e) => e.role === 'model' && e.text.trim().length > 0);
-    return found?.text;
-  }, [transcript]);
-
-  const hasReportAvailable =
-    stats.durationSeconds > 0 || transcript.length > 0 || report !== null || historyEntries.length > 0;
-  const isSessionActive = isConnected || phase === 'connecting';
-
-  const headerTitle =
-    activeTab === 'home'
-      ? isVi
-        ? 'Hôm nay'
-        : 'Today'
-      : activeTab === 'practice'
-      ? isVi
-        ? 'Luyện nói AI'
-        : 'Speak'
-      : activeTab === 'journey'
-      ? isVi
-        ? 'Hành trình'
-        : 'Journey'
-      : isVi
-      ? 'Tiến độ & Phân tích'
-      : 'Progress';
-
+  const isCallActive = isConnected || phase === 'connecting';
   const effectiveStreak = Math.max(streakInfo.streakDays, studyMetrics.streakDays);
 
   return (
-    <div className="min-h-[100dvh] bg-canvas text-ink flex w-full overflow-x-clip">
+    <div className="min-h-[100dvh] bg-canvas text-ink flex justify-center overflow-x-clip">
       <ConfettiBurst triggerKey={confettiTrigger} />
 
-      {/* Desktop Left Sidebar + Mobile Bottom Tab Bar */}
-      <BottomNav
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        hideMobileBar={isSessionActive && activeTab === 'practice'}
-        streakDays={effectiveStreak}
-        xp={gamification.xp}
-        hasPlacement={placements.length > 0}
-        isStandalone={isStandalone}
-        authUser={authUser}
-        onOpenAuth={() => setIsAuthOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenKeyGuide={() => setIsKeyGuideOpen(true)}
-        onInstallPwa={handleInstallPwa}
-      />
-
-      {/* Main Content Column */}
-      <div className="flex-1 min-w-0 flex flex-col justify-between px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-24 lg:pb-8 max-w-5xl mx-auto w-full">
-        {/* TOP HEADER */}
-        <header className="flex items-center justify-between pb-3 border-b border-line gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="./icon.svg"
-              alt="SpeakAI Coach"
-              className="lg:hidden w-8 h-8 rounded-xl shadow-brand-soft select-none shrink-0"
-            />
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-extrabold text-ink tracking-tight truncate">
-                {headerTitle}
-              </h1>
-              <p className="text-[11px] font-medium text-inkMuted truncate">
-                {activeTab === 'practice'
-                  ? `${onboarding.tutorName} • ${t(`roles.${role}`)}`
-                  : isVi
-                  ? 'SpeakAI Coach • Gia sư tiếng Anh AI'
-                  : 'SpeakAI Coach • AI Speaking Tutor'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!isStandalone && (
-              <button
-                type="button"
-                onClick={handleInstallPwa}
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-brand-soft hover:bg-brand/15 text-brand transition text-xs font-extrabold"
-                title={t('header.installTitle')}
-                aria-label={t('header.installTitle')}
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">{isVi ? 'Cài App' : 'Install'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsAuthOpen(true)}
-              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center px-2 rounded-xl bg-card border border-line text-brand transition"
-              title={isVi ? 'Tài khoản & Đồng bộ Cloud' : 'Account & Cloud Sync'}
-              aria-label="Account"
-            >
-              {authUser && !authUser.isGuest ? (
-                <Cloud className="w-4 h-4 text-mint" />
-              ) : (
-                <UserCircle2 className="w-4 h-4" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsKeyGuideOpen(true)}
-              className="hidden sm:flex lg:hidden min-h-[38px] min-w-[38px] items-center justify-center px-2 rounded-xl bg-mint-soft text-emerald-700 dark:text-emerald-300 transition"
-              title={t('header.freeKeysTitle')}
-              aria-label={t('header.freeKeysTitle')}
-            >
-              <KeyRound className="w-4 h-4" />
-            </button>
-
-            <div className="lg:hidden flex items-center rounded-xl bg-card border border-line p-0.5 text-[11px] font-extrabold">
-              <button
-                type="button"
-                onClick={() => setLangState('vi')}
-                className={`px-2 py-1 rounded-lg transition ${
-                  isVi ? 'bg-brand text-white' : 'text-inkMuted'
-                }`}
-              >
-                VI
-              </button>
-              <button
-                type="button"
-                onClick={() => setLangState('en')}
-                className={`px-2 py-1 rounded-lg transition ${
-                  !isVi ? 'bg-brand text-white' : 'text-inkMuted'
-                }`}
-              >
-                EN
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsSettingsOpen(true)}
-              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-card border border-line text-inkBody hover:text-ink transition"
-              title={t('settings.title')}
-              aria-label={t('settings.title')}
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-          </div>
-        </header>
-
-        {/* Manual PWA Install Hint Banner */}
-        {pwaInstallHint && (
-          <button
-            type="button"
-            onClick={() => setPwaInstallHint(null)}
-            className="mt-3 w-full flex items-center gap-2 text-xs text-brand bg-brand-soft border border-brand/25 px-3.5 py-2.5 rounded-2xl text-left font-medium"
-          >
-            <Download className="w-4 h-4 shrink-0" />
-            <span className="leading-relaxed">{pwaInstallHint}</span>
-          </button>
-        )}
-
-        {/* TAB CONTENT */}
-        <main className="flex-1 my-4 w-full">
-          {activeTab === 'home' && (
-            <HomeTab
-              hasProviders={settings.providers.length > 0}
+      {/* MOBILE-FIRST FLUENTLY APP CONTAINER (max-w-md centered cleanly on desktop & mobile) */}
+      <div className="w-full max-w-md min-h-[100dvh] flex flex-col px-4 pt-3 pb-24">
+        <main className="flex-1 w-full">
+          {activeTab === 'practice' && (
+            <PracticeHomeTab
+              hasApiKey={hasApiKey}
               onboarding={onboarding}
+              authUser={authUser}
               todayActiveMinutes={todayActiveMinutes}
               dailyGoalMinutes={dailyGoalMinutes}
               streakDays={effectiveStreak}
               streakFreezes={gamification.streakFreezes}
-              xp={gamification.xp}
               weekStrip={weekStrip}
-              dailyQuests={dailyQuests}
-              onClaimQuest={handleClaimQuest}
               latestPlacement={placements[0] || null}
-              roadmap={roadmap}
-              onStartTask={(task) => handleLaunchRoadmapTask(task)}
-              onToggleTask={handleToggleRoadmapTask}
-              onOpenOnboarding={() => setIsOnboardingOpen(true)}
-              onOpenPlacement={() => {
-                setIsReassessmentMode(placements.length > 0);
-                setIsPlacementOpen(true);
-              }}
-              onOpenRoadmap={() => setIsRoadmapOpen(true)}
-              onOpenJourneyTab={() => setActiveTab('journey')}
-              onOpenSettings={() => setIsSettingsOpen(true)}
-              onOpenKeyGuide={() => setIsKeyGuideOpen(true)}
-              onQuickStartPractice={() => setActiveTab('practice')}
-            />
-          )}
-
-          {activeTab === 'practice' && (
-            <PracticeTab
-              role={role}
-              onRoleChange={handleRoleChange}
-              availableTopics={availableTopics}
-              selectedTopic={selectedTopic}
-              topicId={topicId}
-              onTopicChange={setTopicId}
-              customTopicText={customTopicText}
-              onCustomTopicChange={setCustomTopicText}
-              vietnameseHints={vietnameseHints}
-              onToggleVietnameseHints={() => setVietnameseHints((v) => !v)}
               interviewConfig={interviewConfig}
-              onInterviewConfigChange={handleInterviewConfigChange}
-              showShadowStudio={showShadowStudio}
-              onToggleShadowStudio={() => setShowShadowStudio((v) => !v)}
-              pinnedShadowText={pinnedShadowText}
-              onClearPinnedShadowText={() => setPinnedShadowText(null)}
-              onShadowFromTranscript={handleShadowFromTranscript}
-              showPhraseBooster={showPhraseBooster}
-              onTogglePhraseBooster={() => setShowPhraseBooster((v) => !v)}
-              showQuickHint={showQuickHint}
-              onToggleQuickHint={() => setShowQuickHint((v) => !v)}
-              lastCoachQuestion={lastCoachQuestion}
-              supportLevel={supportLevel}
-              onSupportLevelChange={handleSupportLevelChange}
-              activeSpeakingSeconds={sessionActiveSeconds}
-              tutorName={onboarding.tutorName}
-              interests={[...onboarding.interests, onboarding.customInterest].filter(Boolean)}
-              recurringMistakes={recurringMistakes}
-              translationProvider={reportProvider}
-              onCompleteRetryDrill={handleCompleteRetryDrill}
-              onCompleteMiniGame={handleCompleteMiniGame}
-              phase={phase}
-              sessionMode={sessionMode}
-              isConnected={isConnected}
-              isTalking={isTalking}
-              isProcessing={isProcessing}
-              isPaused={isPaused}
-              onTogglePause={togglePause}
-              isMuted={isMuted}
-              onToggleMute={toggleMute}
-              micVolume={micVolume}
-              aiVolume={aiVolume}
-              sessionSeconds={sessionSeconds}
-              transcript={transcript}
-              feedbackLogs={feedbackLogs}
-              vocabCards={vocabCards}
-              onClearVocab={clearVocab}
-              onDeleteVocabCard={deleteVocabCard}
-              error={error}
-              onClearError={clearError}
-              notice={notice}
-              onClearNotice={clearNotice}
-              hasReportAvailable={hasReportAvailable}
-              onOpenReport={() => {
-                if (stats.durationSeconds > 0 || transcript.length > 0 || report !== null) {
-                  setShowSummary(true);
-                } else if (historyEntries.length > 0) {
-                  openHistoricalReport(historyEntries[0]);
-                }
+              onUpdateInterviewConfig={handleInterviewConfigChange}
+              onOpenApiKeyWizard={() => setIsApiKeyWizardOpen(true)}
+              onOpenMoreTab={() => setActiveTab('more')}
+              onSelectTutorAvatar={(name, gender, v) => {
+                handleUpdateOnboarding({ ...onboarding, tutorName: name, tutorGender: gender });
+                setVoice(v);
               }}
-              onStartVoice={handleStartVoice}
-              onStartTextChat={handleStartTextChat}
-              onSendText={handleSendText}
-              onEndSession={endSession}
-            />
-          )}
-
-          {activeTab === 'journey' && (
-            <JourneyTab
-              roadmap={roadmap}
-              gamification={gamification}
-              streakDays={effectiveStreak}
-              onStartTask={(task) => handleLaunchRoadmapTask(task)}
-              onOpenRoadmapCreator={() => setIsRoadmapOpen(true)}
-              onStartReassessment={() => {
-                setIsReassessmentMode(true);
-                setIsPlacementOpen(true);
-              }}
+              onStartPlacement={() => launchPlacementTest(false)}
+              onStartQuickCall={(targetRole, customTopic) => launchVoiceCall(targetRole, customTopic)}
             />
           )}
 
           {activeTab === 'progress' && (
-            <ProgressTab
+            <ProgressModulesTab
               cefr={currentLevelInfo.cefr}
               overallScore={currentLevelInfo.overallScore}
-              skills={currentLevelInfo.skills}
-              hasData={currentLevelInfo.hasData}
-              timeline={progressTimeline}
-              recurringMistakes={recurringMistakes}
-              metrics={studyMetrics}
               totalActiveMinutes={totalActiveMinutes}
-              placements={placements}
               roadmap={roadmap}
-              history={historyEntries}
+              roadmapMonths={onboarding.roadmapMonths}
+              onChangeRoadmapMonths={handleChangeRoadmapMonths}
+              onboarding={onboarding}
+              recurringMistakes={recurringMistakes}
+              latestPlacement={placements[0] || null}
+              gamification={gamification}
+              dailyQuests={dailyQuests}
+              dailyGoalMinutes={dailyGoalMinutes}
+              onClaimQuest={handleClaimQuest}
+              onStartModuleCall={(targetRole, topic) => launchVoiceCall(targetRole, topic)}
+              onStartReassessment={() => launchPlacementTest(true)}
+            />
+          )}
+
+          {activeTab === 'history' && (
+            <HistoryMeetingsTab
+              entries={historyEntries}
+              onStartFirstCall={() => launchVoiceCall('friendly_chat')}
+            />
+          )}
+
+          {activeTab === 'more' && (
+            <MoreSettingsTab
+              hasApiKey={hasApiKey}
+              authUser={authUser}
+              onboarding={onboarding}
+              voice={voice}
+              dailyGoalMinutes={dailyGoalMinutes}
+              themeMode={themeMode}
               vocabCards={vocabCards}
-              onClearVocab={clearVocab}
+              onOpenApiKeyWizard={() => setIsApiKeyWizardOpen(true)}
+              onOpenAuth={() => setIsAuthOpen(true)}
+              onUpdateOnboarding={handleUpdateOnboarding}
+              onSelectVoice={setVoice}
+              onChangeDailyGoal={handleChangeDailyGoal}
+              onOpenOnboarding={() => setIsOnboardingOpen(true)}
+              onOpenPlacement={() => launchPlacementTest(placements.length > 0)}
+              onToggleTheme={handleToggleTheme}
               onDeleteVocabCard={deleteVocabCard}
-              providerSettings={settings}
-              speechAnalyses={speechAnalyses}
-              onAnalysisComplete={handleAnalysisComplete}
-              onSelectHistoryEntry={(entry) => openHistoricalReport(entry)}
-              onOpenSettings={() => setIsSettingsOpen(true)}
-              onOpenPlacement={() => {
-                setIsReassessmentMode(placements.length > 0);
-                setIsPlacementOpen(true);
-              }}
-              onOpenHistory={() => setIsHistoryOpen(true)}
+              onExportBackup={handleExportBackup}
+              onImportBackup={handleImportBackup}
+              onWipeAllData={handleWipeAllData}
             />
           )}
         </main>
-
-        {/* DESKTOP FOOTER */}
-        <footer className="hidden lg:block text-center text-xs text-inkMuted pt-4 border-t border-line">
-          {t('footer')}
-        </footer>
       </div>
 
-      {/* MODALS */}
+      {/* 4-TAB BOTTOM NAVIGATION (auto-hidden during live call) */}
+      <BottomNav
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        hideBar={isCallActive || showSummary}
+        hasApiKey={hasApiKey}
+      />
+
+      {/* FULL-SCREEN LIVE CALL SCREEN */}
+      <LiveCallScreen
+        isOpen={isCallActive}
+        phase={phase}
+        role={role}
+        modeLabel={activeModeLabel}
+        tutorName={onboarding.tutorName}
+        sessionSeconds={sessionSeconds}
+        todayActiveMinutes={todayActiveMinutes}
+        dailyGoalMinutes={dailyGoalMinutes}
+        isTalking={isTalking}
+        isProcessing={isProcessing}
+        isMuted={isMuted}
+        micVolume={micVolume}
+        aiVolume={aiVolume}
+        transcript={transcript}
+        feedbackLogs={feedbackLogs}
+        supportLevel={supportLevel}
+        onChangeSupportLevel={handleSupportLevelChange}
+        interests={[...onboarding.interests, onboarding.customInterest].filter(Boolean)}
+        translationProvider={reportProvider}
+        error={error}
+        notice={notice}
+        onToggleMute={toggleMute}
+        onEndCall={endSession}
+        onOpenApiKeyWizard={() => {
+          endSession();
+          setIsApiKeyWizardOpen(true);
+        }}
+      />
+
+      {/* 2-STEP API KEY WIZARD MODAL */}
+      <ApiKeyWizardModal
+        isOpen={isApiKeyWizardOpen}
+        onClose={() => {
+          setIsApiKeyWizardOpen(false);
+          pendingActionRef.current = null;
+        }}
+        settings={settings}
+        onSettingsChange={updateSettings}
+        onConnectedSuccess={() => {
+          const action = pendingActionRef.current;
+          pendingActionRef.current = null;
+          if (action) {
+            window.setTimeout(action, 150);
+          }
+        }}
+      />
+
+      {/* STEP-BY-STEP POST-CALL REPORT */}
+      <SessionSummaryModal
+        isOpen={showSummary}
+        onClose={() => {
+          setShowSummary(false);
+          setActiveTab('practice');
+        }}
+        role={role}
+        stats={stats}
+        report={report}
+        reportStatus={reportStatus}
+        transcript={transcript}
+        feedbackLogs={feedbackLogs}
+        vocabCards={vocabCards}
+        onSaveFlashcard={addFlashcard}
+        onCompleteRetryDrill={handleCompleteRetryDrill}
+      />
+
+      {/* PLACEMENT TEST MODAL */}
+      <PlacementModal
+        isOpen={isPlacementOpen}
+        onClose={() => setIsPlacementOpen(false)}
+        onSkipForLater={() => savePlacementSkipped(true)}
+        provider={reportProvider}
+        isReassessment={isReassessmentMode}
+        existingReport={!isReassessmentMode ? placements[0] || null : null}
+        tutorName={onboarding.tutorName}
+        onComplete={handlePlacementComplete}
+        onRecordActiveSeconds={recordActiveSeconds}
+        onOpenRoadmapCreator={() => {
+          setIsPlacementOpen(false);
+          setActiveTab('progress');
+        }}
+      />
+
+      {/* ONBOARDING SURVEY MODAL */}
       <OnboardingModal
         isOpen={isOnboardingOpen}
         initialProfile={onboarding}
@@ -1246,6 +916,7 @@ export default function App() {
         onComplete={handleCompleteOnboarding}
       />
 
+      {/* FIREBASE AUTH & CLOUD SYNC MODAL */}
       <AuthModal
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
@@ -1255,98 +926,6 @@ export default function App() {
         onConfirmMergeGuestToCloud={handleConfirmMergeGuestToCloud}
         onSkipGuestMerge={handleSkipGuestMerge}
         onForceSyncNow={handleForceSyncNow}
-      />
-
-      <PlacementModal
-        isOpen={isPlacementOpen}
-        onClose={() => setIsPlacementOpen(false)}
-        onSkipForLater={() => {
-          savePlacementSkipped(true);
-        }}
-        provider={reportProvider}
-        isReassessment={isReassessmentMode}
-        existingReport={!isReassessmentMode ? placements[0] || null : null}
-        tutorName={onboarding.tutorName}
-        onComplete={handlePlacementComplete}
-        onRecordActiveSeconds={recordActiveSeconds}
-        onOpenRoadmapCreator={() => {
-          setIsPlacementOpen(false);
-          setIsRoadmapOpen(true);
-        }}
-      />
-
-      <RoadmapModal
-        isOpen={isRoadmapOpen}
-        onClose={() => setIsRoadmapOpen(false)}
-        roadmap={roadmap}
-        latestPlacement={placements[0] || null}
-        recurringMistakes={recurringMistakes}
-        provider={reportProvider}
-        defaultDailyMinutes={dailyGoalMinutes}
-        onSaveRoadmap={(nextMap, nextDaily) => {
-          setRoadmap(nextMap);
-          saveRoadmap(nextMap);
-          setDailyGoalMinutes(nextDaily);
-          saveDailyGoalMinutes(nextDaily);
-        }}
-        onLaunchTask={(task) => handleLaunchRoadmapTask(task)}
-        onToggleTask={handleToggleRoadmapTask}
-      />
-
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        settings={settings}
-        onSettingsChange={updateSettings}
-        role={role}
-        onSelectRole={handleRoleChange}
-        voice={voice}
-        onSelectVoice={setVoice}
-        onOpenFreeKeyGuide={() => setIsKeyGuideOpen(true)}
-        onWipeAllData={handleWipeAllData}
-        onExportBackup={handleExportBackup}
-        onImportBackup={handleImportBackup}
-        isStandalone={isStandalone}
-        onInstallPwa={handleInstallPwa}
-        initialPresetId={quickPresetId}
-        onConsumeInitialPreset={() => setQuickPresetId(null)}
-        themeMode={themeMode}
-        onToggleTheme={handleToggleTheme}
-        onOpenAuth={() => setIsAuthOpen(true)}
-        onOpenOnboarding={() => setIsOnboardingOpen(true)}
-      />
-
-      <FreeKeyGuideModal
-        isOpen={isKeyGuideOpen}
-        onClose={() => setIsKeyGuideOpen(false)}
-        onQuickSelectPreset={(presetId) => {
-          setQuickPresetId(presetId);
-          setIsSettingsOpen(true);
-        }}
-      />
-
-      <HistoryModal
-        isOpen={isHistoryOpen}
-        onClose={() => setIsHistoryOpen(false)}
-        entries={historyEntries}
-        onClearHistory={clearHistory}
-        onSelectEntry={(entry) => {
-          setIsHistoryOpen(false);
-          openHistoricalReport(entry);
-        }}
-      />
-
-      <SessionSummaryModal
-        isOpen={showSummary}
-        onClose={() => setShowSummary(false)}
-        role={role}
-        stats={stats}
-        report={report}
-        reportStatus={reportStatus}
-        transcript={transcript}
-        feedbackLogs={feedbackLogs}
-        vocabCards={vocabCards}
-        onSaveFlashcard={addFlashcard}
       />
     </div>
   );

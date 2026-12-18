@@ -135,7 +135,7 @@ export const CircularGoalRing: React.FC<{
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke={completed ? '#10B981' : '#0066FF'}
+          stroke={completed ? '#10B981' : '#2563EB'}
           strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeDasharray={circumference}

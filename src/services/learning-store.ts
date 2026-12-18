@@ -111,7 +111,7 @@ export function saveSpeechAnalysesList(entries: SpeechAnalysisEntry[]): void {
 export function loadDailyGoalMinutes(): DailyGoalMinutes {
   const raw = safeGetItem(DAILY_GOAL_STORAGE_KEY);
   const n = Number(raw);
-  if (n === 5 || n === 10 || n === 15 || n === 20 || n === 30) return n;
+  if (n === 5 || n === 7 || n === 10 || n === 14 || n === 15 || n === 20 || n === 30) return n;
   return 10;
 }
 

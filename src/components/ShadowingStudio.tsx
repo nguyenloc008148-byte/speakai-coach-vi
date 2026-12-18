@@ -81,7 +81,7 @@ export const ShadowingStudio: React.FC<Props> = ({
         level: 'daily' as ShadowingLevel,
         text: e.text.trim(),
         phoneticTip: 'Live AI Coach sentence — mimic the exact rhythm and intonation',
-        translationFa: 'جمله زنده مربی هوش مصنوعی — دقیقاً با همین آهنگ و لحن تکرار کن',
+        translationFa: 'Câu từ gia sư AI — lặp lại đúng nhịp và ngữ điệu này',
       }));
     if (externalTargetText && externalTargetText.trim()) {
       return [
@@ -90,7 +90,7 @@ export const ShadowingStudio: React.FC<Props> = ({
           level: 'daily' as ShadowingLevel,
           text: externalTargetText.trim(),
           phoneticTip: 'Pinned from Live Transcript',
-          translationFa: 'انتخاب‌شده از متن گفتگو برای تمرین شدویینگ',
+          translationFa: 'Câu được chọn từ phiên âm để luyện Shadowing',
         },
         ...list.filter((item) => item.text !== externalTargetText.trim()),
       ];
@@ -312,8 +312,8 @@ export const ShadowingStudio: React.FC<Props> = ({
               <span className="text-indigo-300/90 font-mono text-[10px]" dir="ltr">
                 💡 {currentItem.phoneticTip}
               </span>
-              {lang === 'fa' && (
-                <span className="text-slate-400 text-[11px]" dir="rtl">
+              {lang === 'vi' && (
+                <span className="text-slate-400 text-xs">
                   {currentItem.translationFa}
                 </span>
               )}

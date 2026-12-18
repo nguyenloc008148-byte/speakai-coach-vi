@@ -13,6 +13,10 @@ import {
   KeyRound,
   Activity,
   Loader2,
+  Eye,
+  EyeOff,
+  ShieldAlert,
+  RotateCcw,
 } from 'lucide-react';
 import {
   KIND_DEFAULTS,
@@ -46,6 +50,7 @@ interface Props {
   voice: string;
   onSelectVoice: (voice: string) => void;
   onOpenFreeKeyGuide?: () => void;
+  onWipeAllData?: () => void;
   initialPresetId?: string | null;
   onConsumeInitialPreset?: () => void;
 }
@@ -121,12 +126,15 @@ export const SettingsModal: React.FC<Props> = ({
   voice,
   onSelectVoice,
   onOpenFreeKeyGuide,
+  onWipeAllData,
   initialPresetId,
   onConsumeInitialPreset,
 }) => {
   const t = useT();
   const [lang] = useLang();
+  const isVi = lang === 'vi';
   const [draft, setDraft] = useState<ProviderDraft | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
   const [testingProviders, setTestingProviders] = useState<Record<string, boolean>>({});
   const [providerTestResults, setProviderTestResults] = useState<Record<string, ProviderTestResult>>({});
   const [testingDraftKeys, setTestingDraftKeys] = useState<Record<string, boolean>>({});
@@ -358,27 +366,30 @@ export const SettingsModal: React.FC<Props> = ({
     : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="bg-surface border border-slate-800 rounded-3xl p-6 w-full max-w-lg shadow-2xl relative max-h-[90vh] overflow-y-auto">
-        <button
-          onClick={onClose}
-          className="absolute top-5 right-5 text-slate-400 hover:text-white transition z-10"
-        >
-          <X className="w-5 h-5" />
-        </button>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+      <div className="bg-surface border border-slate-800 rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 w-full max-w-lg shadow-2xl relative max-h-[92dvh] flex flex-col">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-800 shrink-0">
+          <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">{t('settings.title')}</h2>
+          <button
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
-        <h2 className="text-lg font-bold text-white mb-5 flex items-center gap-2">{t('settings.title')}</h2>
-
-        <div className="space-y-5 text-xs">
+        <div className="space-y-4 text-xs sm:text-sm overflow-y-auto py-4 pr-1 flex-1">
           <div>
             <label className="flex items-center gap-1.5 text-slate-300 font-medium mb-1.5">
-              <UserCheck className="w-3.5 h-3.5 text-indigo-400" />
+              <UserCheck className="w-4 h-4 text-indigo-400" />
               {t('settings.persona')}
             </label>
-            <select value={role} onChange={(e) => onSelectRole(e.target.value as CoachRole)} className={selectClass}>
+            <select value={role} onChange={(e) => onSelectRole(e.target.value as CoachRole)} className={selectClass + ' min-h-[44px]'}>
+              <option value="job_interview">{t('settings.role.job')}</option>
+              <option value="workplace_comm">{t('settings.role.workplace')}</option>
               <option value="ielts_examiner">{t('settings.role.ielts')}</option>
               <option value="friendly_chat">{t('settings.role.friendly')}</option>
-              <option value="job_interview">{t('settings.role.job')}</option>
               <option value="debate_partner">{t('settings.role.debate')}</option>
               <option value="shadowing_coach">{t('settings.role.shadowing')}</option>
               <option value="pronunciation_drill">{t('settings.role.pronunciation')}</option>
@@ -465,8 +476,8 @@ export const SettingsModal: React.FC<Props> = ({
               >
                 <KeyRound className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>
-                  {lang === 'fa'
-                    ? '🔑 راهنمای گام‌به‌گام دریافت کلید رایگان (جمینای، گروک، اوپن‌روتر...)'
+                  {isVi
+                    ? '🔑 Hướng dẫn lấy API Key miễn phí (Google AI Studio, Groq, OpenRouter...)'
                     : '🔑 Step-by-Step Guide: Get Free Daily API Keys (Gemini, Groq, OpenRouter...)'}
                 </span>
               </button>
@@ -498,7 +509,7 @@ export const SettingsModal: React.FC<Props> = ({
                 const keyPreview =
                   firstK.length >= 10
                     ? `${firstK.slice(0, 6)}...${firstK.slice(-4)}`
-                    : firstK || (lang === 'fa' ? 'بدون کلید' : 'No key');
+                    : firstK || (isVi ? 'Chưa có key' : 'No key');
                 const isGeminiKeyInvalid = p.kind === 'gemini-live' && !isGoogleApiKey(firstK);
                 const isTesting = !!testingProviders[p.id];
                 const testResult = providerTestResults[p.id];
@@ -522,7 +533,7 @@ export const SettingsModal: React.FC<Props> = ({
                           <span className="text-xs font-semibold text-slate-200 truncate">{p.name}</span>
                           {isActiveVoice && (
                             <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">
-                              {lang === 'fa' ? '✓ فعال' : '✓ Active'}
+                              {isVi ? '✓ Đang dùng' : '✓ Active'}
                             </span>
                           )}
                           <span
@@ -542,8 +553,8 @@ export const SettingsModal: React.FC<Props> = ({
                         </div>
                         {isGeminiKeyInvalid && (
                           <div className="text-[10px] text-amber-400 mt-0.5">
-                            {lang === 'fa'
-                              ? '⚠️ فرمت کلید ذخیره‌شده با کلیدهای گوگل (AQ.Ab8... یا AIzaSy...) مطابقت ندارد؛ روی مداد (ویرایش) بزنید.'
+                            {isVi
+                              ? '⚠️ Key chưa đúng định dạng Google Gemini (AIzaSy... hoặc AQ.Ab8...); bấm biểu tượng bút để sửa.'
                               : '⚠️ Stored key does not match Google Gemini key format (AQ.Ab8... or AIzaSy...); click Edit.'}
                           </div>
                         )}
@@ -554,14 +565,14 @@ export const SettingsModal: React.FC<Props> = ({
                           onClick={() => handleTestSavedProvider(p)}
                           disabled={isTesting}
                           className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-50 text-cyan-200 border border-cyan-500/40 transition"
-                          title={lang === 'fa' ? 'تست اتصال و اعتبار کلید' : 'Test key & connection'}
+                          title={isVi ? 'Kiểm tra kết nối & độ hợp lệ key' : 'Test key & connection'}
                         >
                           {isTesting ? (
                             <Loader2 className="w-3 h-3 animate-spin text-cyan-300" />
                           ) : (
                             <Activity className="w-3 h-3 text-cyan-400" />
                           )}
-                          <span>{lang === 'fa' ? (isTesting ? 'در حال تست...' : 'تست اتصال') : isTesting ? 'Testing...' : 'Test'}</span>
+                          <span>{isVi ? (isTesting ? 'Đang thử...' : 'Kiểm tra') : isTesting ? 'Testing...' : 'Test'}</span>
                         </button>
                         {!isActiveVoice && isVoiceCapable(p.kind) && (
                           <button
@@ -569,7 +580,7 @@ export const SettingsModal: React.FC<Props> = ({
                             onClick={() => applySettings({ voiceProviderId: p.id, reportProviderId: p.id })}
                             className="px-2 py-1 rounded-lg text-[10px] font-semibold bg-indigo-600/25 hover:bg-indigo-600/40 text-indigo-200 border border-indigo-500/40 transition"
                           >
-                            {lang === 'fa' ? 'انتخاب' : 'Use'}
+                            {isVi ? 'Chọn' : 'Use'}
                           </button>
                         )}
                         <button
@@ -608,7 +619,7 @@ export const SettingsModal: React.FC<Props> = ({
                               )}
                               <span>#{kIdx + 1} {formatKeyPreview(k)}</span>
                               <span className="text-cyan-300 font-sans">
-                                {lang === 'fa' ? '(تست)' : '(Test)'}
+                                {isVi ? '(Thử)' : '(Test)'}
                               </span>
                             </button>
                           );
@@ -630,7 +641,7 @@ export const SettingsModal: React.FC<Props> = ({
                             }`}
                           >
                             <span className="font-mono opacity-80">[{r.keyPreview}]</span>{' '}
-                            {lang === 'fa' ? r.messageFa : r.messageEn}
+                            {r.messageEn}
                           </div>
                         ))}
                       </div>
@@ -655,7 +666,7 @@ export const SettingsModal: React.FC<Props> = ({
                     >
                       {PROVIDER_PRESETS.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {lang === 'fa' ? p.labelFa : p.labelEn}
+                          {isVi ? p.labelFa : p.labelEn}
                         </option>
                       ))}
                     </select>
@@ -674,32 +685,63 @@ export const SettingsModal: React.FC<Props> = ({
 
                 {/* Step 2: API Keys / Token + Inline Test Connection */}
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="block text-[10px] text-indigo-300 font-semibold">
+                  <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                    <label className="block text-[11px] text-indigo-300 font-semibold">
                       {t('settings.keysLabel')}
                     </label>
-                    <button
-                      type="button"
-                      onClick={handleTestAllDraftKeys}
-                      disabled={
-                        !draft.keysText
-                          .split('\n')
-                          .map((k) => cleanApiKey(k))
-                          .some(Boolean)
-                      }
-                      className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-40 text-cyan-200 border border-cyan-500/40 transition"
-                    >
-                      <Activity className="w-3 h-3 text-cyan-400" />
-                      <span>{lang === 'fa' ? '⚡ تست اتصال کلیدها' : '⚡ Test Key Connection'}</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowKeys((v) => !v)}
+                        className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+                        title={showKeys ? t('settings.hideKeys') : t('settings.showKeys')}
+                      >
+                        {showKeys ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                        <span>{showKeys ? t('settings.hideKeys') : t('settings.showKeys')}</span>
+                      </button>
+                      {draft.keysText.trim().length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleKeysChange('')}
+                          className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition"
+                        >
+                          <X className="w-3 h-3" />
+                          <span>{t('settings.clearKeys')}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleTestAllDraftKeys}
+                        disabled={
+                          !draft.keysText
+                            .split('\n')
+                            .map((k) => cleanApiKey(k))
+                            .some(Boolean)
+                        }
+                        className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-40 text-cyan-200 border border-cyan-500/40 transition"
+                      >
+                        <Activity className="w-3 h-3 text-cyan-400" />
+                        <span>{isVi ? '⚡ Kiểm tra key' : '⚡ Test Keys'}</span>
+                      </button>
+                    </div>
                   </div>
-                  <textarea
-                    value={draft.keysText}
-                    onChange={(e) => handleKeysChange(e.target.value)}
-                    rows={2}
-                    placeholder={`${activePreset.keyPlaceholder}\n${activePreset.keyPlaceholder}`}
-                    className={selectClass + ' font-mono resize-none'}
-                  />
+                  {showKeys ? (
+                    <textarea
+                      value={draft.keysText}
+                      onChange={(e) => handleKeysChange(e.target.value)}
+                      rows={2}
+                      placeholder={`${activePreset.keyPlaceholder}\n${activePreset.keyPlaceholder}`}
+                      className={selectClass + ' font-mono resize-none text-sm'}
+                    />
+                  ) : (
+                    <input
+                      type="password"
+                      value={draft.keysText}
+                      onChange={(e) => handleKeysChange(e.target.value)}
+                      placeholder={activePreset.keyPlaceholder}
+                      className={selectClass + ' font-mono min-h-[44px] text-sm'}
+                    />
+                  )}
                   {(() => {
                     const draftKeys = draft.keysText
                       .split('\n')
@@ -729,7 +771,7 @@ export const SettingsModal: React.FC<Props> = ({
                                   ) : (
                                     <Activity className="w-2.5 h-2.5 text-cyan-400" />
                                   )}
-                                  <span>{lang === 'fa' ? (isBusy ? 'در حال تست...' : 'تست اتصال') : isBusy ? 'Testing...' : 'Test'}</span>
+                                  <span>{isVi ? (isBusy ? 'Đang thử...' : 'Kiểm tra') : isBusy ? 'Testing...' : 'Test'}</span>
                                 </button>
                               </div>
                               {res && (
@@ -742,7 +784,7 @@ export const SettingsModal: React.FC<Props> = ({
                                       : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
                                   }`}
                                 >
-                                  {lang === 'fa' ? res.messageFa : res.messageEn}
+                                  {res.messageEn}
                                 </div>
                               )}
                             </div>
@@ -885,16 +927,16 @@ export const SettingsModal: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="flex gap-2 pt-1">
+                <div className="flex gap-2 pt-2 sticky bottom-0 bg-slate-950/95 py-2 -mx-1 px-1">
                   <button
                     onClick={handleSaveDraft}
-                    className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-xl transition text-xs"
+                    className="min-h-[48px] flex-1 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 rounded-xl transition text-sm"
                   >
                     {t('settings.save')}
                   </button>
                   <button
                     onClick={() => setDraft(null)}
-                    className="px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium py-2 rounded-xl transition text-xs"
+                    className="min-h-[48px] px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium py-2.5 rounded-xl transition text-sm"
                   >
                     {t('settings.cancel')}
                   </button>
@@ -902,12 +944,37 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
             )}
           </div>
+
+          {/* Privacy & Wipe All Data */}
+          <div className="border-t border-slate-800 pt-4 space-y-2.5">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex items-start gap-2.5">
+              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-slate-200">{t('settings.privacyTitle')}</div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">{t('settings.privacyNote')}</p>
+              </div>
+            </div>
+            {onWipeAllData && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(t('settings.wipeConfirm'))) {
+                    onWipeAllData();
+                  }
+                }}
+                className="min-h-[44px] w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 font-semibold text-xs transition"
+              >
+                <RotateCcw className="w-4 h-4" />
+                {t('settings.wipeAll')}
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="mt-6">
+        <div className="pt-3 border-t border-slate-800 shrink-0 pb-[env(safe-area-inset-bottom)]">
           <button
             onClick={onClose}
-            className="w-full bg-slate-800 hover:bg-slate-700 text-white font-medium py-2.5 rounded-xl transition text-xs"
+            className="min-h-[48px] w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2.5 rounded-xl transition text-sm"
           >
             {t('settings.done')}
           </button>

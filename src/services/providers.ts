@@ -51,7 +51,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'google-gemini',
     labelEn: 'Google Gemini Live (AI Studio — Free Daily Quota ⭐)',
-    labelFa: 'گوگل جمینای زنده (Google Gemini Live — سهمیه رایگان روزانه ⭐)',
+    labelFa: 'Google Gemini Live (AI Studio — Miễn phí hàng ngày ⭐)',
     defaultName: 'Google Gemini',
     kind: 'gemini-live',
     baseUrl: 'https://generativelanguage.googleapis.com',
@@ -74,7 +74,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'google-gemini-hybrid',
     labelEn: 'Google Gemini Hybrid Voice (REST + Browser Voice — Works on All VPNs 🛡️)',
-    labelFa: 'گوگل جمینای ضدتحریم (مکالمه صوتی با API معمولی — بدون نیاز به WebSocket 🛡️)',
+    labelFa: 'Google Gemini Hybrid (STT → AI → TTS — Ổn định mọi mạng 🛡️)',
     defaultName: 'Google Gemini (Hybrid)',
     kind: 'openai-chat',
     baseUrl: 'https://generativelanguage.googleapis.com',
@@ -95,7 +95,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'groq',
     labelEn: 'Groq Cloud (Free Daily Quota — Ultra-Fast ⭐)',
-    labelFa: 'گروک (Groq — سهمیه رایگان روزانه و فوق‌سریع ⭐)',
+    labelFa: 'Groq Cloud (Miễn phí hàng ngày — Siêu nhanh ⭐)',
     defaultName: 'Groq',
     kind: 'openai-chat',
     baseUrl: 'https://api.groq.com/openai/v1',
@@ -117,7 +117,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'openrouter',
     labelEn: 'OpenRouter (Includes Free :free Models)',
-    labelFa: 'اوپن‌روتر (OpenRouter — دارای مدل‌های رایگان :free)',
+    labelFa: 'OpenRouter (Có nhiều model miễn phí :free)',
     defaultName: 'OpenRouter',
     kind: 'openai-chat',
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -144,7 +144,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'cerebras',
     labelEn: 'Cerebras Cloud (Free 1M Tokens/Day)',
-    labelFa: 'سربراس (Cerebras — روزانه ۱ میلیون توکن رایگان)',
+    labelFa: 'Cerebras Cloud (Miễn phí 1 triệu token/ngày)',
     defaultName: 'Cerebras',
     kind: 'openai-chat',
     baseUrl: 'https://api.cerebras.ai/v1',
@@ -164,7 +164,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'github-models',
     labelEn: 'GitHub Models (Free with GitHub Account)',
-    labelFa: 'مدل‌های گیت‌هاب (GitHub Models — رایگان با اکانت گیت‌هاب)',
+    labelFa: 'GitHub Models (Miễn phí với tài khoản GitHub)',
     defaultName: 'GitHub Models',
     kind: 'openai-chat',
     baseUrl: 'https://models.inference.ai.azure.com',
@@ -182,7 +182,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'openai-realtime',
     labelEn: 'OpenAI Realtime GA (/v1/realtime — Paid Credit Required)',
-    labelFa: 'اوپن‌ای‌آی بلادرنگ (OpenAI Realtime GA — نیازمند شارژ دلاری)',
+    labelFa: 'OpenAI Realtime GA (Cần tài khoản trả phí)',
     defaultName: 'OpenAI Realtime',
     kind: 'openai-realtime',
     baseUrl: 'https://api.openai.com/v1',
@@ -202,7 +202,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'openai-chat',
     labelEn: 'OpenAI Chat (Standard API + Browser Voice — Paid)',
-    labelFa: 'اوپن‌ای‌آی چت (OpenAI Chat — نیازمند شارژ دلاری)',
+    labelFa: 'OpenAI Chat (API chuẩn + Giọng trình duyệt — Trả phí)',
     defaultName: 'OpenAI',
     kind: 'openai-chat',
     baseUrl: 'https://api.openai.com/v1',
@@ -221,7 +221,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'deepseek',
     labelEn: 'DeepSeek Official',
-    labelFa: 'دیپ‌سیک (DeepSeek)',
+    labelFa: 'DeepSeek Official',
     defaultName: 'DeepSeek',
     kind: 'openai-chat',
     baseUrl: 'https://api.deepseek.com/v1',
@@ -236,7 +236,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'custom',
     labelEn: 'Custom Gateway / Proxy',
-    labelFa: 'درگاه سفارشی / پروکسی شخصی (Custom)',
+    labelFa: 'Cổng API / Proxy tùy chỉnh (Custom)',
     defaultName: 'Custom Provider',
     kind: 'openai-chat',
     baseUrl: 'https://api.openai.com/v1',

@@ -2,6 +2,7 @@ export type CoachRole =
   | 'ielts_examiner'
   | 'friendly_chat'
   | 'job_interview'
+  | 'workplace_comm'
   | 'debate_partner'
   | 'shadowing_coach'
   | 'pronunciation_drill'
@@ -32,6 +33,20 @@ export interface ProviderSettings {
 export type ConnectionPhase = 'idle' | 'connecting' | 'connected';
 export type ReportStatus = 'idle' | 'loading' | 'ready' | 'failed';
 
+export type InterviewType = 'hr_screening' | 'technical_domain' | 'behavioral_star';
+export type TargetLevel = 'B1' | 'B2' | 'C1';
+export type SpeechSpeed = 0.85 | 1.0 | 1.15;
+
+export interface InterviewConfig {
+  position: string;
+  jobDescription: string;
+  experienceSummary: string;
+  interviewType: InterviewType;
+  targetLevel: TargetLevel;
+  speechSpeed: SpeechSpeed;
+  presetId?: string;
+}
+
 export interface VocabCard {
   id: string;
   word: string;
@@ -39,6 +54,8 @@ export interface VocabCard {
   definition: string;
   contextSentence: string;
   timestamp: string;
+  tags?: string[];
+  sourceQuestion?: string;
 }
 
 export interface FeedbackLog {
@@ -48,6 +65,7 @@ export interface FeedbackLog {
   explanation: string;
   type: 'grammar' | 'vocabulary' | 'pronunciation';
   timestamp: string;
+  sourceQuestion?: string;
 }
 
 export type TranscriptRole = 'user' | 'model';
@@ -66,11 +84,23 @@ export interface CriterionScore {
   comment: string;
 }
 
+export interface InterviewEvaluation {
+  relevanceScore: number; // 0-100
+  relevanceComment: string;
+  starScore: number; // 0-100
+  starComment: string;
+  domainVocabGood: string[];
+  domainVocabMissing: string[];
+  sampleAnswerNatural: string;
+  sampleAnswerAdvanced: string;
+}
+
 export interface SessionReport {
   overallBand: number;
   criteria: CriterionScore[];
   strengths: string[];
   improvements: string[];
+  interviewEvaluation?: InterviewEvaluation;
 }
 
 export interface SessionStats {
@@ -86,6 +116,7 @@ export type TopicCategory =
   | 'ielts_part2'
   | 'ielts_part3'
   | 'interview'
+  | 'workplace'
   | 'debate'
   | 'shadowing'
   | 'pronunciation'
@@ -98,6 +129,7 @@ export interface PracticeTopic {
   id: string;
   category: TopicCategory;
   title: string;
+  titleVi?: string;
   titleFa: string;
   prompt: string;
   cueBullets?: string[];
@@ -120,4 +152,3 @@ export interface SessionHistoryEntry {
   feedbackLogs?: FeedbackLog[];
   vocabCards?: VocabCard[];
 }
-

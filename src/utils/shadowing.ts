@@ -42,21 +42,21 @@ export const SHADOWING_DECK: ShadowingItem[] = [
     level: 'daily',
     text: "I've been meaning to catch up with you all week, but work got crazy.",
     phoneticTip: 'Link: "meaning_to" • Stress: CATCH UP, CRA-zy',
-    translationFa: 'کل هفته می‌خواستم باهات گپ بزنم، اما کارها خیلی شلوغ شد.',
+    translationFa: 'Cả tuần nay tôi định gọi hỏi thăm bạn mà công việc bận quá.',
   },
   {
     id: 'sh_daily_2',
     level: 'daily',
     text: 'Could you give me a hand figuring out how this coffee machine works?',
     phoneticTip: 'Link: "give_me_a" → "gimme a" • Rising tone at the end',
-    translationFa: 'می‌تونی یه کمکی بهم بکنی بفهمم این دستگاه قهوه چطور کار می‌کنه؟',
+    translationFa: 'Bạn có thể giúp tôi xem chiếc máy pha cà phê này dùng thế nào không?',
   },
   {
     id: 'sh_daily_3',
     level: 'daily',
     text: "Let's grab a bite to eat before the movie starts at seven.",
     phoneticTip: 'Link: "grab_a_bite" • Flap T in "bite_to_eat"',
-    translationFa: 'بیا قبل از اینکه فیلم ساعت هفت شروع بشه یه چیزی بخوریم.',
+    translationFa: 'Mình đi ăn nhẹ gì đó trước khi phim bắt đầu lúc 7 giờ nhé.',
   },
   // IELTS Band 8+
   {
@@ -64,21 +64,21 @@ export const SHADOWING_DECK: ShadowingItem[] = [
     level: 'ielts',
     text: 'From my perspective, technological innovation has fundamentally transformed how we communicate.',
     phoneticTip: 'Stress: per-SPEC-tive, fun-da-MEN-tal-ly, trans-FORMED',
-    translationFa: 'از دیدگاه من، نوآوری فناوری شیوه ارتباط ما را به‌طور بنیادین دگرگون کرده است.',
+    translationFa: 'Theo góc nhìn của tôi, đổi mới công nghệ đã thay đổi hoàn toàn cách chúng ta giao tiếp.',
   },
   {
     id: 'sh_ielts_2',
     level: 'ielts',
     text: 'While urbanization boosts economic growth, it inevitably places immense pressure on public infrastructure.',
     phoneticTip: 'Pause after "growth," • Stress: in-EV-i-ta-bly, im-MENSE',
-    translationFa: 'در حالی که شهرنشینی رشد اقتصادی را تقویت می‌کند، ناگزیر فشار عظیمی بر زیرساخت‌های عمومی وارد می‌سازد.',
+    translationFa: 'Dù đô thị hóa thúc đẩy tăng trưởng kinh tế, nó cũng tạo áp lực lớn lên hạ tầng công cộng.',
   },
   {
     id: 'sh_ielts_3',
     level: 'ielts',
     text: 'Having said that, striking a healthy balance between ambition and well-being is easier said than done.',
     phoneticTip: 'Chunking: "Having said that, | striking a healthy balance | is easier said than done."',
-    translationFa: 'با این حال، برقراری تعادل سالم بین جاه‌طلبی و آرامش، در حرف آسان‌تر از عمل است.',
+    translationFa: 'Tuy nhiên, cân bằng lành mạnh giữa tham vọng và sức khỏe tinh thần nói thì dễ hơn làm.',
   },
   // TED & Academic Prosody
   {
@@ -86,21 +86,21 @@ export const SHADOWING_DECK: ShadowingItem[] = [
     level: 'ted',
     text: 'The single biggest problem in communication is the illusion that it has taken place.',
     phoneticTip: 'Dramatic pause before "is the illusion" • Stress: SIN-gle BIG-gest',
-    translationFa: 'بزرگ‌ترین مشکل در ارتباطات، این توهم است که ارتباطی شکل گرفته است.',
+    translationFa: 'Vấn đề lớn nhất trong giao tiếp là ảo tưởng rằng giao tiếp đã thực sự diễn ra.',
   },
   {
     id: 'sh_ted_2',
     level: 'ted',
     text: 'Creativity is just connecting things that nobody else thought to link together.',
     phoneticTip: 'Stress: cre-a-TIV-i-ty, con-NEC-ting, NO-bo-dy',
-    translationFa: 'خلاقیت فقط اتصال چیزهایی است که هیچ‌کس دیگری به فکر پیوند دادنشان نیفتاده بود.',
+    translationFa: 'Sáng tạo đơn giản là kết nối những thứ mà chưa ai từng nghĩ sẽ ghép lại với nhau.',
   },
   {
     id: 'sh_ted_3',
     level: 'ted',
     text: 'We consistently overestimate what we can achieve in a day, yet underestimate a decade of focus.',
     phoneticTip: 'Contrastive stress: O-ver-es-ti-mate vs UN-der-es-ti-mate',
-    translationFa: 'ما همواره دستاورد یک روز را دست‌بالا و نتیجه یک دهه تمرکز را دست‌کم می‌گیریم.',
+    translationFa: 'Chúng ta thường đánh giá quá cao việc làm được trong một ngày và đánh giá thấp một thập kỷ tập trung.',
   },
   // Phonetics & Tongue Twisters
   {
@@ -108,14 +108,14 @@ export const SHADOWING_DECK: ShadowingItem[] = [
     level: 'twisters',
     text: 'She thought through the thrilling theory thoroughly before thanking them.',
     phoneticTip: 'Unvoiced /θ/ (thought, through, thrilling, theory, thoroughly, thanking) vs voiced /ð/ (the, them)',
-    translationFa: 'او پیش از تشکر از آن‌ها، آن نظریه هیجان‌انگیز را به‌طور کامل بررسی کرد (تمرین صدای th).',
+    translationFa: 'Cô ấy đã suy nghĩ kỹ về lý thuyết hấp dẫn đó trước khi cảm ơn họ (luyện âm /θ/ và /ð/).',
   },
   {
     id: 'sh_twister_2',
     level: 'twisters',
     text: 'Whether the weather is warm or whether the weather is cold, we have to put up with the weather.',
     phoneticTip: 'Rounded /w/ in "whether/weather/warm" + phrasal verb link "put_up_with"',
-    translationFa: 'چه هوا گرم باشد و چه سرد، باید با هوا بسازیم (تمرین صدای w و th).',
+    translationFa: 'Dù trời nóng hay lạnh, chúng ta vẫn phải thích nghi với thời tiết (luyện âm /w/ và /ð/).',
   },
 ];
 

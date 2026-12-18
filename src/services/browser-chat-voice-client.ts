@@ -2,6 +2,7 @@ import { CoachRole, VoiceName, Provider } from '../types';
 import {
   VoiceClient,
   VoiceClientCallbacks,
+  RolePromptOptions,
   getRolePrompt,
   TOOL_DECLARATIONS,
   handleToolCall,
@@ -75,6 +76,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
   private apiKey: string;
   private role: CoachRole;
   private topicPrompt?: string;
+  private promptOptions?: RolePromptOptions;
   private textOnly: boolean;
   private initialUserMessage?: string;
 
@@ -105,12 +107,14 @@ export class BrowserChatVoiceClient implements VoiceClient {
     topicPrompt?: string,
     textOnly = false,
     initialUserMessage?: string,
+    promptOptions?: RolePromptOptions,
   ) {
     this.callbacks = callbacks;
     this.provider = provider;
     this.apiKey = cleanApiKey(apiKey);
     this.role = role;
     this.topicPrompt = topicPrompt;
+    this.promptOptions = promptOptions;
     this.textOnly = textOnly;
     this.initialUserMessage = initialUserMessage;
     this.effectiveModel = (provider.model || '').trim();
@@ -140,7 +144,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
     this.messages = [
       {
         role: 'system',
-        content: `${getRolePrompt(this.role, this.topicPrompt)}${INLINE_COACHING_TAG_INSTRUCTION}`,
+        content: `${getRolePrompt(this.role, this.topicPrompt, this.promptOptions)}${INLINE_COACHING_TAG_INSTRUCTION}`,
       },
     ];
 
@@ -173,9 +177,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
           if (code === 'not-allowed' || code === 'service-not-allowed') {
             this.textOnly = true;
             this.wantRunning = false;
-            this.callbacks.onNotice?.(
-              'دسترسی میکروفون بسته است — جلسه در حالت چت متنی ادامه دارد و می‌توانید پیام خود را تایپ کنید.',
-            );
+            this.callbacks.onNotice?.(t('notice.micDeniedFallback'));
           }
         };
 
@@ -195,9 +197,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
       }
     } else if (!this.textOnly && !SR) {
       this.textOnly = true;
-      this.callbacks.onNotice?.(
-        'تشخیص گفتار صوتی در این مرورگر پشتیبانی نمی‌شود — حالت چت متنی هوشمند فعال شد.',
-      );
+      this.callbacks.onNotice?.(t('notice.noSrFallback'));
     }
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -640,7 +640,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
       const voice = this.pickVoice();
       if (voice) utter.voice = voice;
       utter.lang = voice?.lang || 'en-US';
-      utter.rate = 1.0;
+      utter.rate = Math.max(0.75, Math.min(1.25, this.promptOptions?.speechSpeed ?? 1.0));
       utter.onend = () => speakNext();
       utter.onerror = () => speakNext();
       window.speechSynthesis.speak(utter);

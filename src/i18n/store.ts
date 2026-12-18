@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { en, fa, TranslationKey } from './dictionaries';
+import { en, vi, TranslationKey } from './dictionaries';
 
-export type Lang = 'en' | 'fa';
+export type Lang = 'vi' | 'en';
 
 const STORAGE_KEY = 'speakai_lang';
 const listeners = new Set<() => void>();
@@ -9,12 +9,11 @@ const listeners = new Set<() => void>();
 function readInitialLang(): Lang {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'fa' || stored === 'en') return stored;
-    if (typeof window !== 'undefined' && window.parent && window.parent !== window) return 'fa';
+    if (stored === 'vi' || stored === 'en') return stored;
   } catch {
     // storage unavailable
   }
-  return 'en';
+  return 'vi';
 }
 
 let lang: Lang = readInitialLang();
@@ -22,7 +21,7 @@ let lang: Lang = readInitialLang();
 function applyHtml() {
   if (typeof document === 'undefined') return;
   document.documentElement.lang = lang;
-  document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
+  document.documentElement.dir = 'ltr';
 }
 applyHtml();
 
@@ -52,7 +51,7 @@ export function setLang(next: Lang): void {
 }
 
 export function t(key: TranslationKey, params?: Record<string, string | number>): string {
-  const dict = (lang === 'fa' ? fa : en) as Record<string, string>;
+  const dict = (lang === 'vi' ? vi : en) as Record<string, string>;
   let text = dict[key] ?? (en as Record<string, string>)[key] ?? key;
   if (params) {
     text = text.replace(/\{(\w+)\}/g, (match, name) =>

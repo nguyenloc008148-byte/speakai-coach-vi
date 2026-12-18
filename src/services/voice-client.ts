@@ -26,7 +26,13 @@ export function toWebSocketUrl(url: string): string {
   return url.trim().replace(/^http(s?):\/\//i, 'ws$1://');
 }
 
-export function getRolePrompt(role: CoachRole, topicPrompt?: string): string {
+export interface RolePromptOptions {
+  vietnameseHints?: boolean;
+  bilingualCorrections?: boolean;
+  speechSpeed?: number;
+}
+
+export function getRolePrompt(role: CoachRole, topicPrompt?: string, options?: RolePromptOptions): string {
   let base: string;
   switch (role) {
     case 'ielts_examiner':
@@ -37,9 +43,16 @@ Keep the conversation engaging. Silently invoke 'record_vocabulary' when using o
 and 'flag_grammar_mistake' whenever the candidate makes a grammatical or collocation error.`;
       break;
     case 'job_interview':
-      base = `You are an experienced HR and Technical Interviewer at an international tech company.
-Conduct a professional English behavioral and technical interview. Keep questions focused and realistic.
-Record new vocabulary and grammar flaws silently via tools.`;
+      base = `You are an experienced HR and Domain Interviewer at an international company.
+Conduct a realistic, supportive yet sharp English job interview (HR screening, behavioral STAR, or domain deep-dive).
+Ask one focused question at a time, listen carefully, and ask natural follow-ups for concrete actions and measurable results.
+Silently invoke 'record_vocabulary' for strong workplace/domain phrases and 'flag_grammar_mistake' for unnatural phrasing or grammar errors.`;
+      break;
+    case 'workplace_comm':
+      base = `You are an international Workplace Communication Coach & Colleague.
+Run realistic 5-10 minute office communication practice (small talk, daily stand-up, mini pitch, asking for clarification, polite disagreement).
+Stay natural, concise, and practical like a real global teammate or manager.
+Silently invoke 'record_vocabulary' for high-value business expressions and 'flag_grammar_mistake' when phrasing can be more natural or diplomatic.`;
       break;
     case 'debate_partner':
       base = `You are an articulate, respectful debate sparring partner.
@@ -107,9 +120,34 @@ Keep sentences natural, concise, and encourage the user to speak more.`;
       break;
   }
 
+  const extras: string[] = [];
+
+  if (options?.bilingualCorrections) {
+    extras.push(
+      `BILINGUAL FEEDBACK RULE: Keep all spoken conversation strictly in natural English. However, when calling 'flag_grammar_mistake', write the 'explanation' field in concise Vietnamese (1 short sentence). When calling 'record_vocabulary', keep 'word', 'phonetic', and 'contextSentence' in English, and write a short bilingual definition like "English meaning — Nghĩa tiếng Việt ngắn".`,
+    );
+  }
+
+  if (options?.vietnameseHints) {
+    extras.push(
+      `VIETNAMESE HINT SUPPORT ENABLED: Always speak English as the primary language, but if the learner hesitates, asks for help, or seems stuck for words, briefly offer 2-3 helpful English keywords with short Vietnamese glosses in parentheses so they can continue speaking in English.`,
+    );
+  }
+
+  if (options?.speechSpeed && options.speechSpeed !== 1.0) {
+    extras.push(
+      options.speechSpeed < 1.0
+        ? `PACING: Speak slightly slower and extra clearly (approx. 0.85x speed) with clean pauses between clauses.`
+        : `PACING: Speak at a brisk, natural native pace (approx. 1.15x speed).`,
+    );
+  }
+
   const trimmedTopic = topicPrompt?.trim();
-  if (!trimmedTopic) return base;
-  return `${base}\n\nSESSION TOPIC / TASK:\n${trimmedTopic}`;
+  if (trimmedTopic) {
+    extras.push(`SESSION TOPIC / TASK:\n${trimmedTopic}`);
+  }
+
+  return extras.length > 0 ? `${base}\n\n${extras.join('\n\n')}` : base;
 }
 
 export const TOOL_DECLARATIONS = [
@@ -121,7 +159,7 @@ export const TOOL_DECLARATIONS = [
       properties: {
         word: { type: 'string', description: 'The base word or idiom' },
         phonetic: { type: 'string', description: 'IPA pronunciation guide' },
-        definition: { type: 'string', description: 'Short English definition' },
+        definition: { type: 'string', description: 'Short definition (bilingual EN/VI if requested)' },
         contextSentence: { type: 'string', description: 'Example sentence in conversational context' },
       },
       required: ['word', 'definition', 'contextSentence'],
@@ -134,8 +172,8 @@ export const TOOL_DECLARATIONS = [
       type: 'object',
       properties: {
         userSpoke: { type: 'string', description: 'What the user actually said' },
-        betterAlternative: { type: 'string', description: 'How a native speaker would say it correctly' },
-        explanation: { type: 'string', description: 'Brief explanation of the rule violated' },
+        betterAlternative: { type: 'string', description: 'How a native speaker would say it correctly in English' },
+        explanation: { type: 'string', description: 'Brief explanation of the rule violated (in Vietnamese if bilingual mode is active)' },
         type: { type: 'string', enum: ['grammar', 'vocabulary', 'pronunciation'] },
       },
       required: ['userSpoke', 'betterAlternative', 'explanation', 'type'],
@@ -147,6 +185,7 @@ export const TOOL_DECLARATIONS = [
 export function handleToolCall(
   name: string,
   args: Record<string, unknown>,
+  defaultTags?: string[],
 ): { card?: VocabCard; feedback?: FeedbackLog } | null {
   if (name === 'record_vocabulary') {
     return {
@@ -157,6 +196,7 @@ export function handleToolCall(
         definition: String(args.definition ?? ''),
         contextSentence: String(args.contextSentence ?? ''),
         timestamp: new Date().toLocaleTimeString(),
+        ...(defaultTags && defaultTags.length > 0 ? { tags: defaultTags } : {}),
       },
     };
   }

@@ -1,16 +1,16 @@
 {
-  "name": "SpeakAI Coach — دستیار هوشمند مکالمه و آیلتس",
+  "name": "SpeakAI Coach — Luyện nói tiếng Anh & Phỏng vấn AI",
   "short_name": "SpeakAI Coach",
-  "description": "Real-time AI English Speaking & Text Coach with IELTS Examiner, Shadowing Studio, Live Grammar Corrections, Vocabulary Flashcards, and Multi-Dimensional Radar Analytics.",
+  "description": "Gia sư luyện nói tiếng Anh thời gian thực: Luyện phỏng vấn theo JD (STAR), Giao tiếp công sở, IELTS, Shadowing & Báo cáo radar 6 kỹ năng.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "orientation": "portrait-primary",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
   "background_color": "#090d16",
   "theme_color": "#4f46e5",
-  "dir": "auto",
-  "lang": "fa",
+  "dir": "ltr",
+  "lang": "vi",
   "categories": ["education", "productivity", "utilities"],
   "icons": [
     {
@@ -40,24 +40,24 @@
   ],
   "shortcuts": [
     {
-      "name": "ممتحن آیلتس (IELTS Examiner)",
+      "name": "Phỏng vấn xin việc (STAR + JD)",
+      "short_name": "Phỏng vấn",
+      "description": "Luyện phỏng vấn tiếng Anh theo vị trí & JD tùy chỉnh",
+      "url": "./?role=job_interview",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Giao tiếp công sở",
+      "short_name": "Công sở",
+      "description": "Luyện họp, Stand-up, Mini pitch & trao đổi lịch sự",
+      "url": "./?role=workplace_comm",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Giám khảo IELTS",
       "short_name": "IELTS",
-      "description": "شروع مصاحبه شبیه‌سازی‌شده آیلتس",
+      "description": "Mô phỏng phỏng vấn IELTS Speaking Part 1-2-3",
       "url": "./?role=ielts_examiner",
-      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "چت آزاد و دوستانه (Friendly Chat)",
-      "short_name": "Free Chat",
-      "description": "مکالمه روزمره صوتی و متنی",
-      "url": "./?role=friendly_chat",
-      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "استودیو سایه‌خوانی (Shadowing)",
-      "short_name": "Shadowing",
-      "description": "تمرین لهجه، استرس و آهنگ جملات",
-      "url": "./?role=shadowing_coach",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]

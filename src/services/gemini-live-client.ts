@@ -2,6 +2,7 @@ import { CoachRole, VoiceName, Provider } from '../types';
 import {
   VoiceClient,
   VoiceClientCallbacks,
+  RolePromptOptions,
   getRolePrompt,
   toWebSocketUrl,
   TOOL_DECLARATIONS,
@@ -69,6 +70,7 @@ export class GeminiLiveClient implements VoiceClient {
   private role: CoachRole;
   private voice: VoiceName;
   private topicPrompt?: string;
+  private promptOptions?: RolePromptOptions;
 
   private stage = 0;
   private modelIdx = 0;
@@ -90,6 +92,7 @@ export class GeminiLiveClient implements VoiceClient {
     role: CoachRole,
     voice: VoiceName,
     topicPrompt?: string,
+    promptOptions?: RolePromptOptions,
   ) {
     this.callbacks = callbacks;
     this.provider = provider;
@@ -97,6 +100,7 @@ export class GeminiLiveClient implements VoiceClient {
     this.role = role;
     this.voice = voice;
     this.topicPrompt = topicPrompt;
+    this.promptOptions = promptOptions;
   }
 
   connect() {
@@ -145,7 +149,7 @@ export class GeminiLiveClient implements VoiceClient {
       if (/User location is not supported/i.test(message)) {
         throw new ProviderError(
           'setup_rejected',
-          'User location is not supported for the API use — سرور API گوگل (generativelanguage.googleapis.com) موقعیت جغرافیایی فعلی را پشتیبانی نمی‌کند. علت در گوشی: برنامه فیلترشکن دامنه‌های googleapis.com را دور می‌زند (Split-Tunneling / قوانین Direct) یا سرور فعلی فیلترشکن برای API توسعه‌دهندگان گوگل مسدود است. راه‌حل: در فیلترشکن حالت مسیریابی (Routing) را روی Global / All بگذارید، یا سرور دیگری انتخاب کنید، یا از سرویس‌های بدون محدودیت آی‌پی مثل Groq و OpenRouter استفاده کنید.',
+          'User location is not supported — Google Gemini API không hỗ trợ vùng mạng hiện tại. Hãy đổi VPN hoặc chuyển sang Groq / OpenRouter trong Cài đặt.',
         );
       }
       // For AQ. keys, ModelService.ListModels (GET /v1beta/models) may return 401/403
@@ -159,11 +163,11 @@ export class GeminiLiveClient implements VoiceClient {
       if (/Expected OAuth 2 access token/i.test(message)) {
         const preview = this.apiKey
           ? `${this.apiKey.slice(0, 6)}...${this.apiKey.slice(-4)}`
-          : 'خالی';
+          : 'empty';
         if (!isGoogleApiKey(this.apiKey)) {
-          message = `${message} — کلید ذخیره‌شده فعلی («${preview}») فرمت کلید گوگل جمینای (AQ.Ab8... یا AIzaSy...) را ندارد. لطفاً در تنظیمات روی آیکون مداد کنار Google Gemini بزنید و کلید صحیح را وارد و ذخیره کنید.`;
+          message = `${message} — Key "${preview}" không đúng định dạng Google Gemini (AIzaSy... hoặc AQ.Ab8...). Hãy kiểm tra lại trong Cài đặt.`;
         } else {
-          message = `${message} — کلید گوگل («${preview}») توسط سرور گوگل پذیرفته نشد (ممکن است کلید منقضی/غیرفعال شده یا ناقص کپی شده باشد). لطفاً کلید جدیدی از aistudio.google.com/apikey دریافت کنید.`;
+          message = `${message} — Key "${preview}" bị Google từ chối (có thể hết hạn hoặc sao chép thiếu). Hãy tạo key mới tại aistudio.google.com/apikey.`;
         }
       }
       const kind = classifyHttpStatus(res.status, message);
@@ -366,7 +370,7 @@ export class GeminiLiveClient implements VoiceClient {
     const setup: Record<string, unknown> = {
       model: `models/${this.effectiveModel}`,
       systemInstruction: {
-        parts: [{ text: getRolePrompt(this.role, this.topicPrompt) }],
+        parts: [{ text: getRolePrompt(this.role, this.topicPrompt, this.promptOptions) }],
       },
     };
 

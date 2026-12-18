@@ -27,24 +27,24 @@ interface Props {
 
 const QUICK_PROMPTS = [
   {
-    labelFa: '👋 شروع موضوع جلسه',
+    labelVi: '👋 Bắt đầu chủ đề',
     labelEn: "👋 Let's start the topic",
     text: "Hello! Let's start our speaking practice on this topic. Ask me your first question.",
   },
   {
-    labelFa: '🎯 سوال چالشی آیلتس',
-    labelEn: '🎯 Ask an IELTS question',
-    text: 'Please ask me a challenging IELTS Speaking question and evaluate my answer.',
+    labelVi: '💼 Hỏi câu phỏng vấn STAR',
+    labelEn: '💼 Ask a STAR question',
+    text: 'Please ask me a realistic behavioral interview question using STAR and evaluate my answer.',
   },
   {
-    labelFa: '🛠️ اصلاح جمله قبلی من',
-    labelEn: '🛠️ Correct my last sentence',
-    text: 'Could you give me a more natural, Band 8+ way to say my last response?',
+    labelVi: '🛠️ Sửa câu vừa rồi tự nhiên hơn',
+    labelEn: '🛠️ Polish my last sentence',
+    text: 'Could you give me a more natural, professional way to say my last response?',
   },
   {
-    labelFa: '🧠 آموزش ۳ واژه سطح C1',
-    labelEn: '🧠 Teach 3 C1 words',
-    text: 'Please teach me 3 advanced C1/C2 vocabulary words or idioms related to our topic and ask me to use one.',
+    labelVi: '🧠 Gợi ý 3 cụm từ chuyên nghiệp',
+    labelEn: '🧠 Teach 3 pro phrases',
+    text: 'Please teach me 3 natural workplace or C1 phrases related to our topic and ask me to use one.',
   },
 ];
 
@@ -59,7 +59,7 @@ export const TranscriptPanel: React.FC<Props> = ({
 }) => {
   const t = useT();
   const [lang] = useLang();
-  const isFa = lang === 'fa';
+  const isVi = lang === 'vi';
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
@@ -103,7 +103,7 @@ export const TranscriptPanel: React.FC<Props> = ({
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
             <MessagesSquare className="w-4 h-4 text-indigo-400" />
-            {isFa ? 'متن زنده مکالمه و چت متنی با مربی' : `${t('transcript.title')} & Text Chat`}
+            {isVi ? 'Phiên âm trực tiếp & Chat chữ' : `${t('transcript.title')} & Text Chat`}
           </h3>
           {isConnected && (
             <span
@@ -114,11 +114,11 @@ export const TranscriptPanel: React.FC<Props> = ({
               }`}
             >
               {sessionMode === 'text'
-                ? isFa
-                  ? '💬 حالت چت متنی + صوتی'
+                ? isVi
+                  ? '💬 Chat chữ + Đọc TTS'
                   : '💬 Text + TTS Mode'
-                : isFa
-                  ? '🎙️ مکالمه صوتی + متنی'
+                : isVi
+                  ? '🎙️ Thoại + Văn bản'
                   : '🎙️ Live Voice + Text'}
             </span>
           )}
@@ -166,9 +166,7 @@ export const TranscriptPanel: React.FC<Props> = ({
           <div className="h-full flex flex-col items-center justify-center text-xs text-slate-500 text-center px-3 gap-2">
             <MessageSquareText className="w-6 h-6 text-slate-600" />
             <p className="italic">
-              {isFa
-                ? 'مکالمه صوتی را شروع کنید یا همین پایین پیام انگلیسی خود را تایپ و ارسال کنید تا چت متنی با مربی آغاز شود.'
-                : t('transcript.empty')}
+              {t('transcript.empty')}
             </p>
           </div>
         ) : (
@@ -243,7 +241,7 @@ export const TranscriptPanel: React.FC<Props> = ({
                 onClick={() => handleQuickPrompt(qp.text)}
                 className="px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-indigo-600/20 border border-slate-800 hover:border-indigo-500/40 text-slate-300 hover:text-indigo-200 text-[11px] whitespace-nowrap transition disabled:opacity-50"
               >
-                {isFa ? qp.labelFa : qp.labelEn}
+                {isVi ? qp.labelVi : qp.labelEn}
               </button>
             ))}
           </div>
@@ -259,22 +257,22 @@ export const TranscriptPanel: React.FC<Props> = ({
               onChange={(e) => setDraftText(e.target.value)}
               placeholder={
                 isConnected
-                  ? isFa
-                    ? 'پیام انگلیسی خود را تایپ کنید و Enter بزنید...'
+                  ? isVi
+                    ? 'Nhập câu tiếng Anh gửi gia sư AI...'
                     : 'Type a message in English to your AI Coach...'
-                  : isFa
-                    ? 'برای شروع چت متنی (بدون نیاز به میکروفون)، پیام انگلیسی خود را بنویسید...'
+                  : isVi
+                    ? 'Nhập câu tiếng Anh để bắt đầu Chat chữ (không cần micro)...'
                     : 'Type an English message to start Text Chat with your Coach...'
               }
-              className="flex-1 bg-slate-900/95 border border-slate-700/90 focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none transition"
+              className="flex-1 min-w-0 bg-slate-900/95 border border-slate-700/90 focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition"
             />
             <button
               type="submit"
               disabled={!draftText.trim() || isConnecting}
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold text-xs shadow-lg shadow-indigo-600/20 transition shrink-0"
+              className="min-h-[44px] flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-indigo-600/20 transition shrink-0"
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>{isFa ? 'ارسال' : 'Send'}</span>
+              <Send className="w-4 h-4" />
+              <span>{isVi ? 'Gửi' : 'Send'}</span>
             </button>
           </form>
         </div>

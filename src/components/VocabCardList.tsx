@@ -103,9 +103,21 @@ export const VocabCardList: React.FC<Props> = ({ cards, onClear, onDeleteCard })
               className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 text-xs flex flex-col gap-1 group"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-baseline gap-2 min-w-0">
+                <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
                   <span className="font-bold text-indigo-300 text-sm truncate">{card.word}</span>
                   {card.phonetic && <span className="text-[11px] text-slate-400 font-mono">/{card.phonetic}/</span>}
+                  {card.tags && card.tags.length > 0 && (
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {card.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-semibold"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
@@ -126,8 +138,11 @@ export const VocabCardList: React.FC<Props> = ({ cards, onClear, onDeleteCard })
                   )}
                 </div>
               </div>
-              <p className="text-slate-200">{card.definition}</p>
-              <p className="text-slate-400 text-[11px] italic bg-slate-950/50 p-1.5 rounded mt-1">
+              <p className="text-slate-200 text-xs sm:text-sm">{card.definition}</p>
+              {card.sourceQuestion && (
+                <p className="text-[11px] text-indigo-300/80">Q: {card.sourceQuestion}</p>
+              )}
+              <p className="text-slate-400 text-xs italic bg-slate-950/50 p-2 rounded mt-1" dir="ltr">
                 "{card.contextSentence}"
               </p>
             </div>

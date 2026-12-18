@@ -5,9 +5,18 @@ export function csvEscape(value: string): string {
 }
 
 export function buildCsv(cards: VocabCard[]): string {
-  const header = 'Word,Phonetic,Definition,Context Sentence\n';
+  const hasExtended = cards.some((c) => (c.tags && c.tags.length > 0) || c.sourceQuestion);
+  const header = hasExtended
+    ? 'Word,Phonetic,Definition,Context Sentence,Tags,Source Question\n'
+    : 'Word,Phonetic,Definition,Context Sentence\n';
   const rows = cards
-    .map((c) => [c.word, c.phonetic || '', c.definition, c.contextSentence].map(csvEscape).join(','))
+    .map((c) => {
+      const base = [c.word, c.phonetic || '', c.definition, c.contextSentence];
+      if (hasExtended) {
+        base.push((c.tags || []).join(' '), c.sourceQuestion || '');
+      }
+      return base.map(csvEscape).join(',');
+    })
     .join('\n');
   return header + rows;
 }
@@ -20,8 +29,10 @@ export function buildAnki(cards: VocabCard[]): string {
   return cards
     .map((c) => {
       const phonetic = c.phonetic ? ` /${c.phonetic}/` : '';
-      const back = `${c.definition}<br><i>${c.contextSentence}</i>${phonetic}`;
-      return `${c.word}\t${back.replace(/\t/g, ' ')}`;
+      const qLine = c.sourceQuestion ? `<br><small>Q: ${c.sourceQuestion}</small>` : '';
+      const back = `${c.definition}<br><i>${c.contextSentence}</i>${phonetic}${qLine}`;
+      const tagCol = c.tags && c.tags.length > 0 ? `\t${c.tags.join(' ')}` : '';
+      return `${c.word}\t${back.replace(/\t/g, ' ')}${tagCol}`;
     })
     .join('\n');
 }
@@ -38,7 +49,7 @@ export function buildLeitnerProJson(cards: VocabCard[]): string {
       meaning: c.definition,
       phonetic: c.phonetic ? `/${c.phonetic.replace(/^\/|\/$/g, '')}/` : '',
       example: c.contextSentence,
-      tag: 'SpeakAI',
+      tag: c.tags && c.tags.length > 0 ? c.tags.join(',') : 'SpeakAI',
       box: 1,
       created: now,
       nextReview: now,

@@ -2,22 +2,59 @@ export class AudioPlayer {
   private audioContext: AudioContext | null = null;
   private scheduledTime = 0;
   private activeSources: AudioBufferSourceNode[] = [];
+  private playbackRate = 1.0;
   public onVolumeChange: ((volume: number) => void) | null = null;
+  public onAutoplayBlocked: (() => void) | null = null;
 
-  constructor() {
+  constructor(playbackRate = 1.0) {
+    this.playbackRate = Math.max(0.75, Math.min(1.25, playbackRate));
     this.initContext();
   }
 
+  setPlaybackRate(rate: number) {
+    this.playbackRate = Math.max(0.75, Math.min(1.25, rate));
+  }
+
   private initContext() {
-    this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)({
+    if (typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    this.audioContext = new AudioCtx({
       sampleRate: 24000,
     });
   }
 
+  /**
+   * Call synchronously inside a user tap/click handler to unlock AudioContext
+   * on Android Chrome and iOS Safari before async WebSocket audio arrives.
+   */
+  async unlock(): Promise<boolean> {
+    if (!this.audioContext) this.initContext();
+    if (!this.audioContext) return false;
+    try {
+      if (this.audioContext.state === 'suspended') {
+        await this.audioContext.resume();
+      }
+      // Play a 1-sample silent buffer to firmly unlock mobile audio routing
+      const silent = this.audioContext.createBuffer(1, 1, 24000);
+      const src = this.audioContext.createBufferSource();
+      src.buffer = silent;
+      src.connect(this.audioContext.destination);
+      src.start(0);
+      return this.audioContext.state === 'running';
+    } catch {
+      this.onAutoplayBlocked?.();
+      return false;
+    }
+  }
+
   playChunk(base64Audio: string) {
     if (!this.audioContext) this.initContext();
-    if (this.audioContext?.state === 'suspended') {
-      this.audioContext.resume();
+    if (!this.audioContext) return;
+    if (this.audioContext.state === 'suspended') {
+      this.audioContext.resume().catch(() => {
+        this.onAutoplayBlocked?.();
+      });
     }
 
     const binaryString = atob(base64Audio);
@@ -38,24 +75,25 @@ export class AudioPlayer {
     }
 
     if (this.onVolumeChange) {
-      const rms = Math.sqrt(sum / float32Array.length);
+      const rms = Math.sqrt(sum / Math.max(1, float32Array.length));
       this.onVolumeChange(Math.min(1, rms * 5));
     }
 
-    const audioBuffer = this.audioContext!.createBuffer(1, float32Array.length, 24000);
+    const audioBuffer = this.audioContext.createBuffer(1, float32Array.length, 24000);
     audioBuffer.getChannelData(0).set(float32Array);
 
-    const source = this.audioContext!.createBufferSource();
+    const source = this.audioContext.createBufferSource();
     source.buffer = audioBuffer;
-    source.connect(this.audioContext!.destination);
+    source.playbackRate.value = this.playbackRate;
+    source.connect(this.audioContext.destination);
 
-    const currentTime = this.audioContext!.currentTime;
+    const currentTime = this.audioContext.currentTime;
     if (this.scheduledTime < currentTime) {
       this.scheduledTime = currentTime;
     }
 
     source.start(this.scheduledTime);
-    this.scheduledTime += audioBuffer.duration;
+    this.scheduledTime += audioBuffer.duration / this.playbackRate;
     this.activeSources.push(source);
 
     source.onended = () => {
@@ -71,7 +109,9 @@ export class AudioPlayer {
       try {
         source.stop();
         source.disconnect();
-      } catch (_) {}
+      } catch {
+        // ignore already stopped
+      }
     }
     this.activeSources = [];
     if (this.audioContext) {
@@ -83,7 +123,7 @@ export class AudioPlayer {
   close() {
     this.stopAll();
     if (this.audioContext && this.audioContext.state !== 'closed') {
-      this.audioContext.close();
+      this.audioContext.close().catch(() => {});
     }
     this.audioContext = null;
   }

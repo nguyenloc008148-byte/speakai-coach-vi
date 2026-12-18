@@ -5,6 +5,7 @@ import {
   TranscriptEntry,
   VocabCard,
 } from '../types';
+import { analyzeFluency } from './shadowing';
 
 export type SkillId =
   | 'pronunciation'
@@ -18,15 +19,19 @@ export type SkillId =
 
 export interface SkillMetric {
   id: SkillId;
+  labelVi: string;
   labelFa: string;
   labelEn: string;
+  shortVi: string;
   shortFa: string;
   shortEn: string;
   score: number; // 0..100
   band: number; // 0..9.0 (0.5 steps)
+  statusVi: string;
   statusFa: string;
   statusEn: string;
   color: 'emerald' | 'cyan' | 'indigo' | 'amber' | 'rose';
+  detailVi: string;
   detailFa: string;
   detailEn: string;
 }
@@ -35,12 +40,16 @@ export interface SessionAnalytics {
   overallBand: number;
   overallScore100: number;
   cefrLevel: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+  cefrTitleVi: string;
   cefrTitleFa: string;
   cefrTitleEn: string;
   wpm: number;
   paceStatus: 'slow' | 'moderate' | 'ideal' | 'fast';
+  paceLabelVi: string;
   paceLabelFa: string;
   paceLabelEn: string;
+  fillerCount: number;
+  topFillers: string[];
   userWordCount: number;
   aiWordCount: number;
   userTurns: number;
@@ -63,8 +72,10 @@ export interface SessionAnalytics {
   };
   skills: SkillMetric[];
   radarSkills: SkillMetric[]; // 6 core axes for the hexagonal radar chart
+  strengthsVi: string[];
   strengthsFa: string[];
   strengthsEn: string[];
+  actionPlanVi: string[];
   actionPlanFa: string[];
   actionPlanEn: string[];
 }
@@ -117,7 +128,6 @@ function roundBand(val: number): number {
 }
 
 function scoreToBand(score: number): number {
-  // Maps 0..100 score to IELTS 3.5..9.0 scale
   const raw = 3.5 + (clamp(score, 0, 100) / 100) * 5.5;
   return roundBand(raw);
 }
@@ -127,68 +137,68 @@ function bandToScore(band: number): number {
 }
 
 function getStatusAndColor(score: number): {
-  statusFa: string;
+  statusVi: string;
   statusEn: string;
   color: SkillMetric['color'];
 } {
   if (score >= 82) {
-    return { statusFa: 'عالی (پیشرفته)', statusEn: 'Excellent', color: 'emerald' };
+    return { statusVi: 'Xuất sắc', statusEn: 'Excellent', color: 'emerald' };
   }
   if (score >= 70) {
-    return { statusFa: 'خوب و روان', statusEn: 'Good', color: 'cyan' };
+    return { statusVi: 'Tốt & Trôi chảy', statusEn: 'Good', color: 'cyan' };
   }
   if (score >= 58) {
-    return { statusFa: 'متوسط رو به بالا', statusEn: 'Satisfactory', color: 'indigo' };
+    return { statusVi: 'Khá ổn', statusEn: 'Satisfactory', color: 'indigo' };
   }
   if (score >= 45) {
-    return { statusFa: 'نیازمند تمرین', statusEn: 'Needs Practice', color: 'amber' };
+    return { statusVi: 'Cần luyện thêm', statusEn: 'Needs Practice', color: 'amber' };
   }
-  return { statusFa: 'نیازمند تقویت جدی', statusEn: 'Needs Focus', color: 'rose' };
+  return { statusVi: 'Cần tập trung cải thiện', statusEn: 'Needs Focus', color: 'rose' };
 }
 
 function getCefrInfo(band: number): {
   cefrLevel: SessionAnalytics['cefrLevel'];
-  cefrTitleFa: string;
+  cefrTitleVi: string;
   cefrTitleEn: string;
 } {
   if (band >= 8.0) {
     return {
       cefrLevel: 'C2',
-      cefrTitleFa: 'C2 — تسلط کامل (در سطح گویشوران بومی)',
+      cefrTitleVi: 'C2 — Thành thạo (Gần như người bản xứ)',
       cefrTitleEn: 'C2 — Mastery / Near-Native Proficiency',
     };
   }
   if (band >= 7.0) {
     return {
       cefrLevel: 'C1',
-      cefrTitleFa: 'C1 — پیشرفته (بیان روان، دقیق و ساختاریافته)',
+      cefrTitleVi: 'C1 — Cao cấp (Diễn đạt tự tin, chính xác, mạch lạc)',
       cefrTitleEn: 'C1 — Effective Operational Proficiency (Advanced)',
     };
   }
   if (band >= 5.5) {
     return {
       cefrLevel: 'B2',
-      cefrTitleFa: 'B2 — فوق‌متوسط (مستقل و قادر به بحث در موضوعات متنوع)',
+      cefrTitleVi: 'B2 — Trung cao cấp (Giao tiếp công việc & phỏng vấn độc lập)',
       cefrTitleEn: 'B2 — Vantage / Upper-Intermediate',
     };
   }
   if (band >= 4.5) {
     return {
       cefrLevel: 'B1',
-      cefrTitleFa: 'B1 — متوسط (توانایی برقراری ارتباط در موقعیت‌های روزمره)',
+      cefrTitleVi: 'B1 — Trung cấp (Giao tiếp ổn trong các tình huống quen thuộc)',
       cefrTitleEn: 'B1 — Threshold / Intermediate',
     };
   }
   if (band >= 3.5) {
     return {
       cefrLevel: 'A2',
-      cefrTitleFa: 'A2 — مقدماتی پیشرفته (جملات ساده و کاربردی)',
+      cefrTitleVi: 'A2 — Sơ trung cấp (Câu đơn giản, đúng ý cơ bản)',
       cefrTitleEn: 'A2 — Waystage / Elementary',
     };
   }
   return {
     cefrLevel: 'A1',
-    cefrTitleFa: 'A1 — مبتدی (در حال ساخت دایره واژگان پایه)',
+    cefrTitleVi: 'A1 — Cơ bản (Đang xây nền từ vựng và phản xạ)',
     cefrTitleEn: 'A1 — Breakthrough / Beginner',
   };
 }
@@ -202,9 +212,8 @@ export function computeSessionAnalytics(
 ): SessionAnalytics {
   const overallBand = roundBand(report?.overallBand ?? stats.estimatedBandScore ?? 6.5);
   const overallScore100 = clamp(Math.round((overallBand / 9) * 100), 15, 100);
-  const { cefrLevel, cefrTitleFa, cefrTitleEn } = getCefrInfo(overallBand);
+  const { cefrLevel, cefrTitleVi, cefrTitleEn } = getCefrInfo(overallBand);
 
-  // Extract criterion bands from AI report when available
   const findCriterionBand = (key: 'fluency' | 'lexical' | 'grammar' | 'pronunciation', fallback: number): number => {
     const found = report?.criteria?.find((c) => c.key === key);
     return found ? roundBand(found.band) : fallback;
@@ -214,7 +223,6 @@ export function computeSessionAnalytics(
     return found?.comment || null;
   };
 
-  // Analyze transcript
   const userEntries = transcript.filter((e) => e.role === 'user' && e.text.trim().length > 0);
   const aiEntries = transcript.filter((e) => e.role === 'model' && e.text.trim().length > 0);
 
@@ -252,8 +260,6 @@ export function computeSessionAnalytics(
       : 45;
   const aiSharePct = 100 - userSharePct;
 
-  // Speaking speed (WPM)
-  // Estimate active user speaking window from user share of total duration
   const durationSec = Math.max(10, stats.durationSeconds || 30);
   let wpm = 0;
   if (userWordCount > 0) {
@@ -263,31 +269,32 @@ export function computeSessionAnalytics(
     );
     wpm = clamp(Math.round((userWordCount / estimatedUserSpeakSec) * 60), 45, 210);
   } else {
-    // Fallback estimate when audio-only session has no text transcript
     wpm = Math.round(95 + (overallBand - 5.5) * 14);
   }
 
+  const fluencyCheck = analyzeFluency(transcript, durationSec);
+  const fillerCount = fluencyCheck.fillerCount;
+  const topFillers = fluencyCheck.topFillers;
+
   let paceStatus: SessionAnalytics['paceStatus'] = 'ideal';
-  let paceLabelFa = 'طبیعی و استاندارد (مناسب آیلتس)';
+  let paceLabelVi = 'Tự nhiên & Chuẩn nhịp (110–155 WPM)';
   let paceLabelEn = 'Natural & Balanced Pace';
   if (wpm < 85) {
     paceStatus = 'slow';
-    paceLabelFa = 'کمی کند و با مکث (نیازمند روان‌تر شدن)';
+    paceLabelVi = 'Hơi chậm / còn ngập ngừng (<85 WPM)';
     paceLabelEn = 'Slightly Slow / Hesitant';
   } else if (wpm < 110) {
     paceStatus = 'moderate';
-    paceLabelFa = 'متوسط و شمرده (قابل قبول)';
+    paceLabelVi = 'Vừa phải & Rõ ràng (85–110 WPM)';
     paceLabelEn = 'Moderate & Clear Pace';
   } else if (wpm > 160) {
     paceStatus = 'fast';
-    paceLabelFa = 'سریع (مراقب وضوح ادا و استرس کلمات باشید)';
+    paceLabelVi = 'Hơi nhanh — chú ý nhấn nhá rõ từ (>160 WPM)';
     paceLabelEn = 'Fast Pace (Watch articulation clarity)';
   }
 
-  // Lexical diversity & advanced words
   const uniqueSet = new Set(userWords);
   const uniqueWordsCount = uniqueSet.size;
-  // Root/adjusted Type-Token Ratio so longer conversations aren't unfairly penalized
   const rawTtr = userWordCount > 0 ? uniqueWordsCount / userWordCount : 0.68;
   const lengthBonus = userWordCount > 40 ? Math.min(0.22, Math.log10(userWordCount / 25) * 0.18) : 0;
   const lexicalDiversityPct = clamp(Math.round((rawTtr + lengthBonus) * 100), 35, 96);
@@ -299,14 +306,12 @@ export function computeSessionAnalytics(
   const topAdvancedWords = Array.from(new Set([...cardWords, ...notableUserWords])).slice(0, 8);
   const advancedWordsCount = Math.max(stats.wordsRecordedCount, topAdvancedWords.length);
 
-  // Discourse markers detection
   const fullUserText = userEntries.map((e) => e.text.toLowerCase()).join(' ');
   const discourseMarkersUsed = DISCOURSE_MARKERS.filter((marker) => {
     const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`\\b${escaped}\\b`, 'i').test(fullUserText);
   });
 
-  // Error breakdown
   const grammarErrors = feedbackLogs.filter((f) => f.type === 'grammar').length;
   const vocabularyErrors = feedbackLogs.filter((f) => f.type === 'vocabulary').length;
   const pronunciationErrors = feedbackLogs.filter((f) => f.type === 'pronunciation').length;
@@ -316,7 +321,6 @@ export function computeSessionAnalytics(
   const errorRatio = totalErrors / (baseTurnsForAccuracy * 1.6);
   const accuracyPct = clamp(Math.round((1 - Math.min(0.75, errorRatio)) * 100), 35, 98);
 
-  // Compute the 8 skill dimensions
   const fluencyBand = findCriterionBand('fluency', overallBand);
   const lexicalBand = findCriterionBand('lexical', overallBand);
   const grammarBand = findCriterionBand('grammar', overallBand);
@@ -327,15 +331,15 @@ export function computeSessionAnalytics(
     35,
     98,
   );
-  const accentScore = clamp(
-    Math.round(pronScore * 0.92 + (discourseMarkersUsed.length > 0 ? 6 : 2)),
+  const fluencyScore = clamp(
+    Math.round(bandToScore(fluencyBand) - Math.min(12, fillerCount * 2) + (avgWordsPerTurn >= 10 ? 4 : 0)),
     35,
-    97,
+    98,
   );
   const speedScore = clamp(
     Math.round(
-      bandToScore(fluencyBand) * 0.7 +
-        (wpm >= 110 && wpm <= 155 ? 28 : wpm >= 90 ? 22 : 14),
+      bandToScore(fluencyBand) * 0.6 +
+        (wpm >= 110 && wpm <= 155 ? 36 : wpm >= 90 ? 28 : 18),
     ),
     35,
     98,
@@ -380,46 +384,52 @@ export function computeSessionAnalytics(
 
   const buildSkill = (
     id: SkillId,
-    labelFa: string,
+    labelVi: string,
     labelEn: string,
-    shortFa: string,
+    shortVi: string,
     shortEn: string,
     score: number,
-    detailFa: string,
+    detailVi: string,
     detailEn: string,
     overrideBand?: number,
   ): SkillMetric => {
     const clampedScore = clamp(Math.round(score), 20, 99);
     const band = overrideBand !== undefined ? roundBand(overrideBand) : scoreToBand(clampedScore);
-    const { statusFa, statusEn, color } = getStatusAndColor(clampedScore);
+    const { statusVi, statusEn, color } = getStatusAndColor(clampedScore);
     return {
       id,
-      labelFa,
+      labelVi,
+      labelFa: labelVi,
       labelEn,
-      shortFa,
+      shortVi,
+      shortFa: shortVi,
       shortEn,
       score: clampedScore,
       band,
-      statusFa,
+      statusVi,
+      statusFa: statusVi,
       statusEn,
       color,
-      detailFa,
+      detailVi,
+      detailFa: detailVi,
       detailEn,
     };
   };
 
+  // First 6 skills map directly to the 6 radar chart axes:
+  // Phát âm, Độ trôi chảy, Ngữ pháp, Từ vựng, Tốc độ nói, Mạch lạc
   const skills: SkillMetric[] = [
     buildSkill(
       'pronunciation',
-      'تلفظ و وضوح ادا (Pronunciation)',
+      'Phát âm (Pronunciation)',
       'Pronunciation & Articulation',
-      'تلفظ',
+      'Phát âm',
       'Pronunciation',
       pronScore,
       findCriterionComment('pronunciation') ||
         (pronunciationErrors === 0
-          ? 'ادای کلمات واضح و قابل فهم بود و خطای تلفظی بحرانی ثبت نشد.'
-          : `${pronunciationErrors} مورد نکته تلفظی در طول مکالمه شناسایی شد.`),
+          ? 'Diễn đạt rõ ràng, không ghi nhận lỗi phát âm nghiêm trọng.'
+          : `Ghi nhận ${pronunciationErrors} lưu ý về phát âm trong buổi nói.`),
       findCriterionComment('pronunciation') ||
         (pronunciationErrors === 0
           ? 'Clear word articulation with no major pronunciation breakdowns.'
@@ -428,42 +438,32 @@ export function computeSessionAnalytics(
     ),
     buildSkill(
       'accent',
-      'لهجه، استرس و آهنگ کلام (Accent & Intonation)',
-      'Accent, Stress & Intonation',
-      'لهجه و لحن',
-      'Accent',
-      accentScore,
-      accentScore >= 75
-        ? 'آهنگ جملات (Intonation) و تکیه کلمات طبیعی و نزدیک به الگوهای استاندارد بود.'
-        : 'برای طبیعی‌تر شدن لهجه، روی استرس کلمات چندسیلابی و لحن پایانی جملات تمرین کنید.',
-      accentScore >= 75
-        ? 'Natural sentence melody and word stress patterns.'
-        : 'Practice sentence stress and rising/falling intonation using Shadowing.',
-    ),
-    buildSkill(
-      'speed',
-      'سرعت تکلم و روانی گفتار (Speed & Fluency)',
-      'Speaking Speed & Fluency',
-      'سرعت و روانی',
-      'Speed/Fluency',
-      speedScore,
+      'Độ trôi chảy (Fluency)',
+      'Fluency & Flow',
+      'Độ trôi chảy',
+      'Fluency',
+      fluencyScore,
       findCriterionComment('fluency') ||
-        `سرعت میانگین شما حدود ${wpm} کلمه در دقیقه (${paceLabelFa}) برآورد شد.`,
+        (fillerCount > 0
+          ? `Nhịp nói tương đối ổn; ghi nhận ${fillerCount} từ đệm (${topFillers.slice(0, 3).join(', ')}).`
+          : 'Mạch nói tự nhiên, ít ngập ngừng và hạn chế tốt từ đệm.'),
       findCriterionComment('fluency') ||
-        `Estimated speaking pace: ~${wpm} WPM (${paceLabelEn}).`,
+        (fillerCount > 0
+          ? `Steady flow with ${fillerCount} filler word(s) (${topFillers.slice(0, 3).join(', ')}).`
+          : 'Smooth conversational flow with minimal filler words.'),
       fluencyBand,
     ),
     buildSkill(
       'accuracy',
-      'دقت گرامری و ساختاری (Grammar & Accuracy)',
-      'Grammar & Structural Accuracy',
-      'دقت گرامر',
-      'Accuracy',
+      'Ngữ pháp (Grammar)',
+      'Grammar & Accuracy',
+      'Ngữ pháp',
+      'Grammar',
       accuracyScore,
       findCriterionComment('grammar') ||
         (grammarErrors === 0
-          ? `دقت ساختاری بالا (${accuracyPct}%) بدون خطای گرامری ثبت‌شده.`
-          : `${grammarErrors} نکته گرامری ثبت شد (نرخ دقت جملات: ${accuracyPct}%).`),
+          ? `Độ chính xác cấu trúc cao (${accuracyPct}%), chưa ghi nhận lỗi ngữ pháp.`
+          : `Ghi nhận ${grammarErrors} điểm cần sửa ngữ pháp (tỷ lệ chính xác ${accuracyPct}%).`),
       findCriterionComment('grammar') ||
         (grammarErrors === 0
           ? `High structural accuracy (${accuracyPct}%) with zero grammar flags.`
@@ -472,117 +472,133 @@ export function computeSessionAnalytics(
     ),
     buildSkill(
       'vocabulary',
-      'تنوع و غنای واژگان (Vocabulary Diversity)',
-      'Vocabulary Diversity & Lexical Range',
-      'تنوع واژگان',
+      'Từ vựng (Vocabulary)',
+      'Vocabulary Range',
+      'Từ vựng',
       'Vocabulary',
       vocabScore,
       findCriterionComment('lexical') ||
-        `شاخص تنوع واژگان ${lexicalDiversityPct}% با ${uniqueWordsCount} واژه یکتا و ${advancedWordsCount} واژه سطح بالا.`,
+        `Độ đa dạng từ vựng đạt ${lexicalDiversityPct}% (${uniqueWordsCount} từ khác nhau, ${advancedWordsCount} từ/cụm nổi bật).`,
       findCriterionComment('lexical') ||
         `Lexical diversity index: ${lexicalDiversityPct}% (${uniqueWordsCount} unique words, ${advancedWordsCount} advanced items).`,
       lexicalBand,
     ),
     buildSkill(
+      'speed',
+      'Tốc độ nói (WPM Pace)',
+      'Speaking Speed (WPM)',
+      'Tốc độ nói',
+      'Speed',
+      speedScore,
+      `Tốc độ ước tính ~${wpm} từ/phút — ${paceLabelVi}.`,
+      `Estimated speaking pace: ~${wpm} WPM (${paceLabelEn}).`,
+    ),
+    buildSkill(
       'coherence',
-      'انسجام کلام و رابط‌های گفتاری (Coherence)',
-      'Coherence & Discourse Markers',
-      'انسجام کلام',
+      'Mạch lạc (Coherence)',
+      'Coherence & Connectors',
+      'Mạch lạc',
       'Coherence',
       coherenceScore,
       discourseMarkersUsed.length > 0
-        ? `استفاده خوب از رابط‌های گفتاری (${discourseMarkersUsed.slice(0, 4).join(', ')}).`
-        : 'پیشنهاد می‌شود از کلمات ربط مثل However, For instance, Moreover بیشتر استفاده کنید.',
+        ? `Dùng tốt các từ nối mạch lạc (${discourseMarkersUsed.slice(0, 4).join(', ')}).`
+        : 'Nên thêm các từ nối như However, For instance, On the other hand để ý rõ ràng hơn.',
       discourseMarkersUsed.length > 0
         ? `Good use of discourse connectors (${discourseMarkersUsed.slice(0, 4).join(', ')}).`
         : 'Use more linking words like However, For instance, and Moreover to connect ideas.',
     ),
     buildSkill(
       'interaction',
-      'تعامل و بسط پاسخ‌ها (Turn Development)',
+      'Triển khai ý (Turn Development)',
       'Interaction & Turn Development',
-      'بسط پاسخ',
+      'Triển khai ý',
       'Interaction',
       interactionScore,
       avgWordsPerTurn > 0
-        ? `میانگین ${avgWordsPerTurn} کلمه در هر نوبت صحبت (بلندترین پاسخ: ${longestTurnWords} کلمه).`
-        : `سهم مشارکت شما در مکالمه ${userSharePct}% بود.`,
+        ? `Trung bình ${avgWordsPerTurn} từ/lượt nói (lượt dài nhất: ${longestTurnWords} từ).`
+        : `Tỷ lệ thời lượng nói của bạn đạt ${userSharePct}%.`,
       avgWordsPerTurn > 0
         ? `Averaged ${avgWordsPerTurn} words per turn (longest turn: ${longestTurnWords} words).`
         : `Your conversation participation share was ${userSharePct}%.`,
     ),
     buildSkill(
       'confidence',
-      'اعتمادبه‌نفس و پیوستگی بیان (Confidence)',
-      'Confidence & Delivery Flow',
-      'اعتمادبه‌نفس',
+      'Sự tự tin (Confidence)',
+      'Confidence & Delivery',
+      'Sự tự tin',
       'Confidence',
       confidenceScore,
       confidenceScore >= 75
-        ? 'حفظ جریان مکالمه با اعتمادبه‌نفس بالا و کمترین توقف‌های طولانی.'
-        : 'با تمرین روزانه ۵ دقیقه‌ای، مکث‌ها کمتر و اعتمادبه‌نفس گفتاری بیشتر می‌شود.',
+        ? 'Giữ nhịp hội thoại chủ động, tự tin khi phản hồi câu hỏi.'
+        : 'Luyện nói đều 5–10 phút mỗi ngày sẽ giúp giảm ngập ngừng rõ rệt.',
       confidenceScore >= 75
         ? 'Confident conversational flow with minimal hesitation.'
         : 'Daily 5-minute speaking drills will reduce hesitation and boost confidence.',
     ),
   ];
 
-  // 6 primary axes for the hexagonal radar chart
   const radarSkills = skills.slice(0, 6);
 
-  // Build strengths & actionable coaching plan
-  const strengthsFa: string[] = [...(report?.strengths ?? [])];
+  const strengthsVi: string[] = [...(report?.strengths ?? [])];
   const strengthsEn: string[] = [...(report?.strengths ?? [])];
 
-  if (strengthsFa.length === 0) {
+  if (strengthsVi.length === 0) {
     const sortedDesc = [...skills].sort((a, b) => b.score - a.score);
     for (const top of sortedDesc.slice(0, 3)) {
-      strengthsFa.push(`${top.labelFa}: امتیاز ${top.score} از ۱۰۰ (بند ${top.band.toFixed(1)}) — ${top.detailFa}`);
+      strengthsVi.push(`${top.labelVi}: ${top.score}/100 (Band ${top.band.toFixed(1)}) — ${top.detailVi}`);
       strengthsEn.push(`${top.labelEn}: ${top.score}/100 (Band ${top.band.toFixed(1)}) — ${top.detailEn}`);
     }
   }
 
-  const actionPlanFa: string[] = [...(report?.improvements ?? [])];
+  const actionPlanVi: string[] = [...(report?.improvements ?? [])];
   const actionPlanEn: string[] = [...(report?.improvements ?? [])];
 
   if (avgWordsPerTurn > 0 && avgWordsPerTurn < 15) {
-    actionPlanFa.push(
-      'بسط پاسخ‌ها با فرمول PREP: در هر نوبت ابتدا نظر اصلی (Point)، سپس دلیل (Reason) و یک مثال کوتاه (Example) بیاورید تا طول پاسخ‌هایتان از یک جمله فراتر برود.',
+    actionPlanVi.push(
+      'Mở rộng câu trả lời theo công thức STAR hoặc PREP (Ý chính → Lý do → Ví dụ cụ thể) để tránh trả lời quá ngắn.',
     );
     actionPlanEn.push(
-      'Expand answers using the PREP method (Point, Reason, Example, Point) to increase turn length.',
+      'Expand answers using STAR or PREP (Point, Reason, Example) to avoid overly short turns.',
+    );
+  }
+  if (fillerCount >= 3) {
+    actionPlanVi.push(
+      `Giảm từ đệm (${topFillers.slice(0, 3).join(', ')}): thay vì nói "um/uh", hãy nghỉ nhịp 1 giây rồi dùng câu nối như "Let me think for a second...".`,
+    );
+    actionPlanEn.push(
+      `Reduce filler words (${topFillers.slice(0, 3).join(', ')}): pause briefly instead of saying "um/uh".`,
     );
   }
   if (discourseMarkersUsed.length < 2) {
-    actionPlanFa.push(
-      'تقویت انسجام کلام: در جلسه بعدی حداقل ۳ عبارت ربط طبیعی (مانند On the other hand, As a matter of fact, Consequently) را در جملات خود به کار ببرید.',
+    actionPlanVi.push(
+      'Tăng độ mạch lạc: tập chèn 2–3 từ nối tự nhiên (However, For instance, As a result) trong buổi tới.',
     );
     actionPlanEn.push(
-      'Boost coherence by weaving at least 3 discourse markers (On the other hand, Consequently, For instance) into your next session.',
+      'Boost coherence by weaving 2-3 discourse markers (However, For instance, As a result) into your next session.',
     );
   }
   if (wpm < 100) {
-    actionPlanFa.push(
-      'افزایش سرعت و روانی کلام: از حالت «مربی سایه‌خوانی (Shadowing)» در صفحه اصلی استفاده کنید تا ریتم و سرعت گفتار شما به بازه استاندارد ۱۱۰ تا ۱۵۰ کلمه در دقیقه برسد.',
+    actionPlanVi.push(
+      'Cải thiện tốc độ nói: dùng phòng Luyện Shadowing 5 phút/ngày để đạt nhịp tự nhiên 110–150 WPM.',
     );
     actionPlanEn.push(
-      'Use the Shadowing Studio mode to build speech rhythm toward the 110–150 WPM native target zone.',
+      'Use Shadowing Studio 5 minutes/day to build speech rhythm toward the 110–150 WPM target zone.',
     );
   }
   if (totalErrors > 0) {
-    actionPlanFa.push(
-      `مرور اصلاحات جلسه: ${totalErrors} نکته اصلاحی ثبت‌شده در جدول پایین را با صدای بلند ۲ بار تکرار کنید تا ساختار صحیح در حافظه حرکتی شما تثبیت شود.`,
+    actionPlanVi.push(
+      `Dùng nút "Nói lại câu này" ngay bên dưới để thực hành lại ${totalErrors} câu cần chỉnh cho mượt phản xạ.`,
     );
     actionPlanEn.push(
-      `Review the ${totalErrors} logged correction(s) below and repeat the native alternatives aloud twice.`,
+      `Use "Retry Speaking" below on the ${totalErrors} logged correction(s) to build muscle memory.`,
     );
   }
-  if (actionPlanFa.length === 0) {
-    actionPlanFa.push(
-      'تنوع موضوعی: در جلسه بعدی یکی از موضوعات چالشی IELTS Part 3 یا مناظره (Debate) را انتخاب کنید تا دایره واژگان انتزاعی شما به سطح C1/C2 برسد.',
+  if (actionPlanVi.length === 0) {
+    actionPlanVi.push(
+      'Thử thách bản thân ở chế độ Phỏng vấn theo JD hoặc Giao tiếp công sở để nâng vốn từ chuyên ngành.',
     );
     actionPlanEn.push(
-      'Challenge yourself with an IELTS Part 3 or Debate topic next session to push abstract vocabulary into C1/C2.',
+      'Challenge yourself with Custom JD Interview or Workplace Communication next session.',
     );
   }
 
@@ -590,12 +606,16 @@ export function computeSessionAnalytics(
     overallBand,
     overallScore100,
     cefrLevel,
-    cefrTitleFa,
+    cefrTitleVi,
+    cefrTitleFa: cefrTitleVi,
     cefrTitleEn,
     wpm,
     paceStatus,
-    paceLabelFa,
+    paceLabelVi,
+    paceLabelFa: paceLabelVi,
     paceLabelEn,
+    fillerCount,
+    topFillers,
     userWordCount,
     aiWordCount,
     userTurns,
@@ -618,9 +638,11 @@ export function computeSessionAnalytics(
     },
     skills,
     radarSkills,
-    strengthsFa,
+    strengthsVi,
+    strengthsFa: strengthsVi,
     strengthsEn,
-    actionPlanFa,
+    actionPlanVi,
+    actionPlanFa: actionPlanVi,
     actionPlanEn,
   };
 }

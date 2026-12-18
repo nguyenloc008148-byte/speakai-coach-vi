@@ -70,7 +70,7 @@ export const CueCardWidget: React.FC<Props> = ({ topic }) => {
       <div className="flex items-center justify-between gap-2 mb-2">
         <div className="flex items-center gap-1.5 font-bold text-indigo-300">
           <ClipboardList className="w-4 h-4 text-indigo-400 shrink-0" />
-          <span>{lang === 'fa' ? topic.titleFa : topic.title}</span>
+          <span>{lang === 'vi' ? topic.titleVi || topic.title : topic.title}</span>
         </div>
         {mode !== 'idle' && (
           <span

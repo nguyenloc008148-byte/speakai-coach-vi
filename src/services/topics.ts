@@ -5,15 +5,91 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'free',
     category: 'free',
     title: 'Free Choice (Coach Decides)',
-    titleFa: 'انتخاب آزاد (مربی موضوع را پیشنهاد می‌دهد)',
+    titleVi: 'Tự do (Gia sư tự chọn chủ đề)',
+    titleFa: 'Tự do (Gia sư tự chọn chủ đề)',
     prompt: '',
+  },
+  // Workplace Communication (5 practical 5-10 min scenarios)
+  {
+    id: 'wp_intro_smalltalk',
+    category: 'workplace',
+    title: 'Workplace: Self-Intro & Pre-Meeting Small Talk (5–10 min)',
+    titleVi: 'Giới thiệu bản thân & Small talk đầu cuộc họp (5–10 phút)',
+    titleFa: 'Giới thiệu bản thân & Small talk đầu cuộc họp (5–10 phút)',
+    prompt:
+      'Run a 5-10 minute realistic workplace scenario: the learner is joining an international team video call for the first time. Start with warm pre-meeting small talk (weather, weekend, work setup), then invite them to give a concise 1-minute self-introduction about their role and current focus. Give natural follow-up questions.',
+  },
+  {
+    id: 'wp_standup_progress',
+    category: 'workplace',
+    title: 'Workplace: Progress Update / Daily Stand-up & Basic Metrics',
+    titleVi: 'Báo cáo tiến độ / Daily Stand-up & Trình bày số liệu cơ bản',
+    titleFa: 'Báo cáo tiến độ / Daily Stand-up & Trình bày số liệu cơ bản',
+    prompt:
+      'Act as an Engineering/Project Manager leading a 5-10 minute Daily Stand-up or weekly sync. Ask the learner to report what they completed, their key numbers/KPIs, what they are working on next, and any blockers or delays. Ask 1-2 clarifying questions about deadlines and priorities.',
+  },
+  {
+    id: 'wp_mini_pitch',
+    category: 'workplace',
+    title: 'Workplace: 1–2 Minute Mini Pitch (Present a Short Idea)',
+    titleVi: 'Trình bày ý tưởng ngắn (Mini pitch 1–2 phút)',
+    titleFa: 'Trình bày ý tưởng ngắn (Mini pitch 1–2 phút)',
+    prompt:
+      'Act as a busy department lead giving the learner 1-2 minutes to pitch a new idea, workflow improvement, or campaign proposal. Listen to their pitch, then ask practical questions about cost, timeline, and expected business impact.',
+  },
+  {
+    id: 'wp_clarify_slowdown',
+    category: 'workplace',
+    title: 'Workplace: Asking for Clarification & Asking to Slow Down',
+    titleVi: 'Xin làm rõ hoặc nhờ nói chậm lại khi nghe chưa kịp',
+    titleFa: 'Xin làm rõ hoặc nhờ nói chậm lại khi nghe chưa kịp',
+    prompt:
+      'Act as a fast-speaking international colleague explaining a project handoff with several details and acronyms. Encourage the learner to politely interrupt, ask you to slow down or repeat, paraphrase to confirm understanding, and verify next steps.',
+  },
+  {
+    id: 'wp_polite_disagree',
+    category: 'workplace',
+    title: 'Workplace: Polite Disagreement & Handling Tough Requests',
+    titleVi: 'Trao đổi bất đồng lịch sự / Xử lý yêu cầu khó từ sếp & khách hàng',
+    titleFa: 'Trao đổi bất đồng lịch sự / Xử lý yêu cầu khó từ sếp & khách hàng',
+    prompt:
+      'Act as a demanding stakeholder or client asking for an urgent scope addition with an unrealistic deadline. Prompt the learner to acknowledge your request, politely push back with clear trade-offs, and negotiate a realistic alternative.',
+  },
+  // Job Interview
+  {
+    id: 'job_custom_jd',
+    category: 'interview',
+    title: 'Interview: Custom Role & JD (STAR + Follow-ups)',
+    titleVi: 'Phỏng vấn theo Vị trí & JD tùy chỉnh ở trên',
+    titleFa: 'Phỏng vấn theo Vị trí & JD tùy chỉnh ở trên',
+    prompt:
+      'Conduct a structured job interview strictly tailored to the custom role, JD, experience summary, and interview type provided in the session brief. Ask one question at a time and probe for concrete actions and results.',
+  },
+  {
+    id: 'job_behavioral_star',
+    category: 'interview',
+    title: 'Interview: Leadership & Conflict Resolution (STAR)',
+    titleVi: 'Phỏng vấn hành vi: Dẫn dắt & Xử lý mâu thuẫn (STAR)',
+    titleFa: 'Phỏng vấn hành vi: Dẫn dắt & Xử lý mâu thuẫn (STAR)',
+    prompt:
+      'Conduct a behavioral job interview focusing on leadership, handling tight deadlines, and resolving team conflicts using the STAR method (Situation, Task, Action, Result).',
+  },
+  {
+    id: 'job_software_system',
+    category: 'interview',
+    title: 'Interview: Technical / Domain Problem Solving',
+    titleVi: 'Phỏng vấn chuyên môn & Giải quyết tình huống thực tế',
+    titleFa: 'Phỏng vấn chuyên môn & Giải quyết tình huống thực tế',
+    prompt:
+      'Conduct a domain-focused professional interview covering past projects, troubleshooting difficult bottlenecks, and explaining trade-offs clearly in English.',
   },
   // IELTS Part 1
   {
     id: 'p1_hometown_accom',
     category: 'ielts_part1',
     title: 'Part 1: Hometown & Accommodation',
-    titleFa: 'بخش ۱ آیلتس: زادگاه و محل سکونت',
+    titleVi: 'IELTS Part 1: Quê quán & Nơi ở',
+    titleFa: 'IELTS Part 1: Quê quán & Nơi ở',
     prompt:
       'Conduct an IELTS Speaking Part 1 interview focusing on Hometown, Neighborhood, and Accommodation. Ask 4-5 short, direct personal questions one by one.',
   },
@@ -21,7 +97,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'p1_work_studies',
     category: 'ielts_part1',
     title: 'Part 1: Work, Studies & Daily Routine',
-    titleFa: 'بخش ۱ آیلتس: کار، تحصیل و برنامه روزانه',
+    titleVi: 'IELTS Part 1: Công việc, Học tập & Thói quen',
+    titleFa: 'IELTS Part 1: Công việc, Học tập & Thói quen',
     prompt:
       'Conduct an IELTS Speaking Part 1 interview focusing on Work, Academic Studies, and Daily Routine. Ask concise personal questions one at a time.',
   },
@@ -29,7 +106,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'p1_tech_reading',
     category: 'ielts_part1',
     title: 'Part 1: Technology, Apps & Reading Habits',
-    titleFa: 'بخش ۱ آیلتس: تکنولوژی و عادت‌های مطالعه',
+    titleVi: 'IELTS Part 1: Công nghệ, Ứng dụng & Đọc sách',
+    titleFa: 'IELTS Part 1: Công nghệ, Ứng dụng & Đọc sách',
     prompt:
       'Conduct an IELTS Speaking Part 1 interview focusing on Technology, Mobile Apps, and Reading Habits. Keep questions natural and conversational.',
   },
@@ -38,7 +116,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'p2_memorable_journey',
     category: 'ielts_part2',
     title: 'Part 2 Cue Card: A Memorable Journey',
-    titleFa: 'کارت موضوع بخش ۲: یک سفر به‌یادماندنی',
+    titleVi: 'IELTS Part 2: Một chuyến đi đáng nhớ',
+    titleFa: 'IELTS Part 2: Một chuyến đi đáng nhớ',
     prompt:
       'Conduct an IELTS Speaking Part 2 Long Turn on the cue card "Describe a memorable journey you have made". Invite the candidate to speak for 1-2 minutes uninterrupted, then ask 1-2 brief rounding-off questions.',
     cueBullets: [
@@ -54,7 +133,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'p2_skill_learned',
     category: 'ielts_part2',
     title: 'Part 2 Cue Card: A Useful Skill You Learned',
-    titleFa: 'کارت موضوع بخش ۲: مهارتی کاربردی که آموخته‌اید',
+    titleVi: 'IELTS Part 2: Một kỹ năng hữu ích bạn đã học',
+    titleFa: 'IELTS Part 2: Một kỹ năng hữu ích bạn đã học',
     prompt:
       'Conduct an IELTS Speaking Part 2 Long Turn on the cue card "Describe a useful skill you learned outside of school". Let the candidate speak for up to 2 minutes, then ask follow-up questions.',
     cueBullets: [
@@ -70,7 +150,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'p2_inspiring_person',
     category: 'ielts_part2',
     title: 'Part 2 Cue Card: A Person Who Inspired You',
-    titleFa: 'کارت موضوع بخش ۲: فردی الهام‌بخش در زندگی شما',
+    titleVi: 'IELTS Part 2: Người truyền cảm hứng cho bạn',
+    titleFa: 'IELTS Part 2: Người truyền cảm hứng cho bạn',
     prompt:
       'Conduct an IELTS Speaking Part 2 Long Turn on the cue card "Describe a person who has inspired you to achieve a goal". Listen attentively to their 1-2 minute monologue before asking follow-ups.',
     cueBullets: [
@@ -86,7 +167,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'p2_book_movie',
     category: 'ielts_part2',
     title: 'Part 2 Cue Card: A Book or Film That Changed Your Perspective',
-    titleFa: 'کارت موضوع بخش ۲: کتاب یا فیلمی که دیدگاهتان را تغییر داد',
+    titleVi: 'IELTS Part 2: Cuốn sách hoặc bộ phim thay đổi góc nhìn của bạn',
+    titleFa: 'IELTS Part 2: Cuốn sách hoặc bộ phim thay đổi góc nhìn của bạn',
     prompt:
       'Conduct an IELTS Speaking Part 2 Long Turn on the cue card "Describe a book or film that made a strong impression on you". Let the user deliver a 1-2 minute talk, then ask follow-up questions.',
     cueBullets: [
@@ -103,7 +185,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'p3_ai_workplace',
     category: 'ielts_part3',
     title: 'Part 3: AI, Automation & Future of Work',
-    titleFa: 'بخش ۳ آیلتس: هوش مصنوعی و آینده مشاغل',
+    titleVi: 'IELTS Part 3: AI, Tự động hóa & Tương lai việc làm',
+    titleFa: 'IELTS Part 3: AI, Tự động hóa & Tương lai việc làm',
     prompt:
       'Conduct an IELTS Speaking Part 3 analytical discussion on Artificial Intelligence, Automation, and the Future of Work. Ask abstract, analytical questions and challenge the candidate to justify their views.',
   },
@@ -111,33 +194,18 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'p3_environment_cities',
     category: 'ielts_part3',
     title: 'Part 3: Urbanization & Environmental Protection',
-    titleFa: 'بخش ۳ آیلتس: شهرنشینی و محیط زیست',
+    titleVi: 'IELTS Part 3: Đô thị hóa & Bảo vệ môi trường',
+    titleFa: 'IELTS Part 3: Đô thị hóa & Bảo vệ môi trường',
     prompt:
       'Conduct an IELTS Speaking Part 3 discussion on Urbanization, Public Transport, and Environmental Responsibility. Encourage advanced vocabulary and nuanced arguments.',
-  },
-  // Job Interview
-  {
-    id: 'job_behavioral_star',
-    category: 'interview',
-    title: 'Interview: Leadership & Conflict Resolution (STAR)',
-    titleFa: 'مصاحبه شغلی: رهبری و حل تعارض (مدل STAR)',
-    prompt:
-      'Conduct a behavioral job interview focusing on leadership, handling tight deadlines, and resolving team conflicts using the STAR method (Situation, Task, Action, Result).',
-  },
-  {
-    id: 'job_software_system',
-    category: 'interview',
-    title: 'Interview: Software Engineering & Architecture',
-    titleFa: 'مصاحبه شغلی: مهندسی نرم‌افزار و طراحی سیستم',
-    prompt:
-      'Conduct a senior software engineering interview covering past technical projects, debugging complex production issues, and system design trade-offs.',
   },
   // Debate
   {
     id: 'debate_remote_work',
     category: 'debate',
     title: 'Debate: Remote Work vs. Office Culture',
-    titleFa: 'مناظره: دورکاری در برابر حضور در شرکت',
+    titleVi: 'Tranh biện: Làm việc từ xa vs Văn phòng',
+    titleFa: 'Tranh biện: Làm việc từ xa vs Văn phòng',
     prompt:
       'Debate the motion: "Remote work is superior to traditional office culture for both productivity and well-being." Take the opposing stance to whichever side the user chooses.',
   },
@@ -145,7 +213,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'debate_social_media',
     category: 'debate',
     title: 'Debate: Does Social Media Do More Harm Than Good?',
-    titleFa: 'مناظره: آیا شبکه‌های اجتماعی بیش از سود، زیان دارند؟',
+    titleVi: 'Tranh biện: Mạng xã hội lợi hay hại nhiều hơn?',
+    titleFa: 'Tranh biện: Mạng xã hội lợi hay hại nhiều hơn?',
     prompt:
       'Debate the motion: "Social media platforms have done more harm than good to modern society." Challenge the user with counterarguments and ask for evidence.',
   },
@@ -154,7 +223,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'shadow_beginner',
     category: 'shadowing',
     title: 'Shadowing: Daily Life (Beginner)',
-    titleFa: 'شدویینگ: زندگی روزمره (مبتدی)',
+    titleVi: 'Shadowing: Giao tiếp hàng ngày (Cơ bản)',
+    titleFa: 'Shadowing: Giao tiếp hàng ngày (Cơ bản)',
     prompt:
       'Run a shadowing drill with short, simple sentences about daily routines, greetings, and common situations. Speak slowly and clearly. Wait for the user to repeat each sentence before proceeding.',
   },
@@ -162,7 +232,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'shadow_intermediate',
     category: 'shadowing',
     title: 'Shadowing: News & Current Events (Intermediate)',
-    titleFa: 'شدویینگ: اخبار و رویدادها (متوسط)',
+    titleVi: 'Shadowing: Tin tức & Công nghệ (Trung cấp)',
+    titleFa: 'Shadowing: Tin tức & Công nghệ (Trung cấp)',
     prompt:
       'Run a shadowing drill with medium-length sentences about news headlines, technology trends, and world events. Use natural connected speech and moderate speed.',
   },
@@ -170,7 +241,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'shadow_advanced',
     category: 'shadowing',
     title: 'Shadowing: Academic & TED Talks (Advanced)',
-    titleFa: 'شدویینگ: آکادمیک و سخنرانی‌ها (پیشرفته)',
+    titleVi: 'Shadowing: Học thuật & TED Talks (Nâng cao)',
+    titleFa: 'Shadowing: Học thuật & TED Talks (Nâng cao)',
     prompt:
       'Run an advanced shadowing drill with complex, multi-clause sentences drawn from academic lectures, TED Talks, and scientific writing. Use natural pace with connected speech features like linking, elision, and assimilation.',
   },
@@ -179,7 +251,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'pron_minimal_pairs',
     category: 'pronunciation',
     title: 'Pronunciation: Minimal Pairs Drill',
-    titleFa: 'تلفظ: تمرین جفت‌های کمینه',
+    titleVi: 'Phát âm: Luyện cặp âm dễ nhầm (Minimal Pairs)',
+    titleFa: 'Phát âm: Luyện cặp âm dễ nhầm (Minimal Pairs)',
     prompt:
       'Drill minimal pairs (ship/sheep, bat/bet, thin/sin, light/right, etc.). Present each pair, model the sounds, and have the user practice distinguishing and producing them correctly.',
   },
@@ -187,7 +260,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'pron_stress_intonation',
     category: 'pronunciation',
     title: 'Pronunciation: Stress & Intonation Patterns',
-    titleFa: 'تلفظ: تکیه و آهنگ جمله',
+    titleVi: 'Phát âm: Trọng âm & Ngữ điệu câu',
+    titleFa: 'Phát âm: Trọng âm & Ngữ điệu câu',
     prompt:
       'Focus on English word stress (PHOtograph vs photoGRAPHic), sentence stress, and intonation patterns. Practice rising/falling tones for questions and statements. Include compound nouns and phrasal verbs.',
   },
@@ -195,7 +269,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'pron_connected_speech',
     category: 'pronunciation',
     title: 'Pronunciation: Connected Speech & Linking',
-    titleFa: 'تلفظ: گفتار پیوسته و اتصال کلمات',
+    titleVi: 'Phát âm: Nối âm & Luyến âm tự nhiên',
+    titleFa: 'Phát âm: Nối âm & Luyến âm tự nhiên',
     prompt:
       'Practice connected speech features: linking ("an apple" → "anapple"), elision ("next day" → "nex day"), assimilation ("ten people" → "tem people"), and weak forms. Use natural sentence contexts.',
   },
@@ -204,7 +279,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'story_retelling',
     category: 'storytelling',
     title: 'Story Retelling Practice',
-    titleFa: 'تمرین بازگویی داستان',
+    titleVi: 'Luyện kể lại câu chuyện ngắn',
+    titleFa: 'Luyện kể lại câu chuyện ngắn',
     prompt:
       'Tell the user a short, interesting story (3-4 sentences). Then ask them to retell it in their own words. Evaluate their use of narrative tenses, cohesion, and vocabulary. Give feedback and tell another story.',
   },
@@ -212,7 +288,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'story_building',
     category: 'storytelling',
     title: 'Collaborative Story Building',
-    titleFa: 'داستان‌سازی مشترک',
+    titleVi: 'Cùng AI sáng tạo câu chuyện',
+    titleFa: 'Cùng AI sáng tạo câu chuyện',
     prompt:
       'Build a story together with the user. Start with an opening sentence and take turns adding to the plot. Encourage the user to use complex sentences, descriptive language, and narrative devices. Correct grammar gently.',
   },
@@ -221,7 +298,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'vocab_academic',
     category: 'vocab_drill',
     title: 'Academic Word List Drill',
-    titleFa: 'تمرین واژگان آکادمیک',
+    titleVi: 'Luyện từ vựng học thuật (AWL)',
+    titleFa: 'Luyện từ vựng học thuật (AWL)',
     prompt:
       'Teach and drill words from the Academic Word List. For each word: define it, give example sentences, ask the user to create their own sentences, and test with fill-in-the-blank exercises.',
   },
@@ -229,7 +307,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'vocab_idioms',
     category: 'vocab_drill',
     title: 'Idioms & Phrasal Verbs Practice',
-    titleFa: 'تمرین اصطلاحات و افعال عبارتی',
+    titleVi: 'Luyện thành ngữ & Cụm động từ (Phrasal Verbs)',
+    titleFa: 'Luyện thành ngữ & Cụm động từ (Phrasal Verbs)',
     prompt:
       'Teach common English idioms and phrasal verbs. For each one: explain the meaning, give 2 example sentences, ask the user to use it in context. Mix formal and informal registers.',
   },
@@ -237,7 +316,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'vocab_collocations',
     category: 'vocab_drill',
     title: 'Collocations & Word Partnerships',
-    titleFa: 'تمرین همایندها (Collocations)',
+    titleVi: 'Luyện cụm từ kết hợp tự nhiên (Collocations)',
+    titleFa: 'Luyện cụm từ kết hợp tự nhiên (Collocations)',
     prompt:
       'Drill natural English collocations. Present correct vs incorrect partnerships ("make a decision" not "do a decision", "heavy rain" not "strong rain"). Quiz the user and provide memorable examples.',
   },
@@ -246,7 +326,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'rp_airport_customs',
     category: 'roleplay',
     title: 'Roleplay: Airport Immigration & Lost Luggage',
-    titleFa: 'سناریو: فرودگاه، افسر مهاجرت و چمدان گمشده',
+    titleVi: 'Nhập vai: Hải quan sân bay & Thất lạc hành lý',
+    titleFa: 'Nhập vai: Hải quan sân bay & Thất lạc hành lý',
     prompt:
       'Act as an airport immigration officer and then baggage service agent. Ask the traveler about their visa purpose, return ticket, and help them file a lost luggage report with realistic follow-up questions.',
   },
@@ -254,7 +335,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'rp_doctor_visit',
     category: 'roleplay',
     title: 'Roleplay: Doctor Appointment & Symptoms',
-    titleFa: 'سناریو: مطب پزشک و توضیح علائم بیماری',
+    titleVi: 'Nhập vai: Khám bác sĩ & Mô tả triệu chứng',
+    titleFa: 'Nhập vai: Khám bác sĩ & Mô tả triệu chứng',
     prompt:
       'Act as a sympathetic general practitioner (doctor) at a clinic. Ask the patient about their symptoms, duration, medical history, and allergies, then explain a treatment plan.',
   },
@@ -262,7 +344,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'rp_hotel_restaurant',
     category: 'roleplay',
     title: 'Roleplay: Hotel Room Issue & Restaurant Order',
-    titleFa: 'سناریو: اعتراض به اتاق هتل و سفارش در رستوران',
+    titleVi: 'Nhập vai: Xử lý sự cố khách sạn & Gọi món nhà hàng',
+    titleFa: 'Nhập vai: Xử lý sự cố khách sạn & Gọi món nhà hàng',
     prompt:
       'Act as a hotel front-desk manager handling a noisy room complaint, followed by a fine-dining waiter helping with dietary restrictions and menu recommendations.',
   },
@@ -270,7 +353,8 @@ export const PRACTICE_TOPICS: PracticeTopic[] = [
     id: 'rp_salary_negotiation',
     category: 'roleplay',
     title: 'Roleplay: Salary Negotiation & Promotion',
-    titleFa: 'سناریو: مذاکره حقوق و ارتقای شغلی با مدیر',
+    titleVi: 'Nhập vai: Đàm phán lương & Thăng tiến với quản lý',
+    titleFa: 'Nhập vai: Đàm phán lương & Thăng tiến với quản lý',
     prompt:
       'Act as a company department director in an annual review. Listen to the employee pitch their achievements and negotiate salary/benefits firmly but fairly.',
   },
@@ -281,7 +365,9 @@ export function getSuggestedCategoriesForRole(role: CoachRole): TopicCategory[] 
     case 'ielts_examiner':
       return ['free', 'ielts_part1', 'ielts_part2', 'ielts_part3', 'custom'];
     case 'job_interview':
-      return ['free', 'interview', 'custom'];
+      return ['interview', 'free', 'custom'];
+    case 'workplace_comm':
+      return ['workplace', 'free', 'custom'];
     case 'debate_partner':
       return ['free', 'debate', 'custom'];
     case 'shadowing_coach':
@@ -298,10 +384,11 @@ export function getSuggestedCategoriesForRole(role: CoachRole): TopicCategory[] 
     default:
       return [
         'free',
+        'workplace',
+        'interview',
         'ielts_part1',
         'ielts_part2',
         'ielts_part3',
-        'interview',
         'debate',
         'shadowing',
         'pronunciation',
@@ -319,7 +406,8 @@ export function buildCustomTopic(customPrompt: string): PracticeTopic {
     id: 'custom',
     category: 'custom',
     title: trimmed ? `Custom: ${trimmed.slice(0, 48)}` : 'Custom Topic',
-    titleFa: trimmed ? `موضوع دلخواه: ${trimmed.slice(0, 48)}` : 'موضوع دلخواه',
+    titleVi: trimmed ? `Chủ đề riêng: ${trimmed.slice(0, 48)}` : 'Chủ đề tùy chỉnh',
+    titleFa: trimmed ? `Chủ đề riêng: ${trimmed.slice(0, 48)}` : 'Chủ đề tùy chỉnh',
     prompt: trimmed
       ? `Focus the speaking session on this custom topic requested by the learner: "${trimmed}". Ask relevant, engaging questions and guide the conversation around it.`
       : '',

@@ -5,16 +5,18 @@ import { BrowserChatVoiceClient } from '../services/browser-chat-voice-client';
 import { AudioRecorder } from '../audio/audio-recorder';
 import { AudioPlayer } from '../audio/audio-player';
 import { generateSessionReport, heuristicBand } from '../services/session-report';
-import { VoiceClient, VoiceClientCallbacks } from '../services/voice-client';
+import { VoiceClient, VoiceClientCallbacks, RolePromptOptions } from '../services/voice-client';
 import { findProvider, activeKey, rotateKey } from '../services/providers';
-import { t } from '../i18n/store';
+import { t, getLang } from '../i18n/store';
 import { ProviderError, ProviderErrorKind, isRotatable, shouldRotateOnReconnect } from '../services/errors';
 import { mergeTranscript } from '../utils/transcript';
+import { useWakeLock } from './useWakeLock';
 import {
   CoachRole,
   VoiceName,
   VocabCard,
   FeedbackLog,
+  InterviewConfig,
   SessionStats,
   TranscriptEntry,
   ConnectionPhase,
@@ -25,10 +27,10 @@ import {
   ProviderSettings,
 } from '../types';
 
-const VOCAB_STORAGE_KEY = 'speakai_vocab';
-const HISTORY_STORAGE_KEY = 'speakai_history';
+export const VOCAB_STORAGE_KEY = 'speakai_vocab';
+export const HISTORY_STORAGE_KEY = 'speakai_history';
 const MAX_HISTORY_ITEMS = 50;
-const CONNECT_TIMEOUT_MS = 25000; // safety net: includes Gemini's REST preflight and model fallback hops
+const CONNECT_TIMEOUT_MS = 25000;
 
 function loadPersistedVocab(): VocabCard[] {
   try {
@@ -50,18 +52,75 @@ function loadPersistedHistory(): SessionHistoryEntry[] {
   }
 }
 
-function buildFallbackReport(band: number): SessionReport {
-  return {
+function getTagsForRole(role: CoachRole): string[] {
+  if (role === 'job_interview') return ['interview'];
+  if (role === 'workplace_comm') return ['workplace'];
+  if (role === 'ielts_examiner') return ['ielts'];
+  return [];
+}
+
+function buildFallbackReport(band: number, role?: CoachRole): SessionReport {
+  const isVi = getLang() === 'vi';
+  const base: SessionReport = {
     overallBand: band,
     criteria: [
-      { key: 'fluency', label: 'Fluency & Coherence', band, comment: 'Estimated from session duration and turns.' },
-      { key: 'lexical', label: 'Lexical Resource', band, comment: 'Estimated from captured vocabulary.' },
-      { key: 'grammar', label: 'Grammatical Range & Accuracy', band, comment: 'Estimated from logged corrections.' },
-      { key: 'pronunciation', label: 'Pronunciation', band, comment: 'Heuristic estimate from transcript.' },
+      {
+        key: 'fluency',
+        label: 'Fluency & Coherence',
+        band,
+        comment: isVi ? 'Ước lượng nhanh từ thời lượng và số lượt nói.' : 'Estimated from session duration and turns.',
+      },
+      {
+        key: 'lexical',
+        label: 'Lexical Resource',
+        band,
+        comment: isVi ? 'Ước lượng nhanh từ vốn từ vựng ghi nhận được.' : 'Estimated from captured vocabulary.',
+      },
+      {
+        key: 'grammar',
+        label: 'Grammatical Range & Accuracy',
+        band,
+        comment: isVi ? 'Ước lượng nhanh từ số lỗi ngữ pháp ghi nhận.' : 'Estimated from logged corrections.',
+      },
+      {
+        key: 'pronunciation',
+        label: 'Pronunciation',
+        band,
+        comment: isVi ? 'Ước lượng tham khảo từ bản ghi văn bản.' : 'Heuristic estimate from transcript.',
+      },
     ],
-    strengths: ['Completed a live English speaking practice session.'],
-    improvements: ['Configure a Report Provider in Settings for full AI criterion feedback.'],
+    strengths: [
+      isVi
+        ? 'Hoàn thành trọn vẹn buổi luyện nói tiếng Anh chủ động.'
+        : 'Completed a live English speaking practice session.',
+    ],
+    improvements: [
+      isVi
+        ? 'Chọn Report Provider trong Cài đặt để AI chấm chi tiết từng tiêu chí.'
+        : 'Configure a Report Provider in Settings for full AI criterion feedback.',
+    ],
   };
+
+  if (role === 'job_interview') {
+    base.interviewEvaluation = {
+      relevanceScore: 72,
+      relevanceComment: isVi
+        ? 'Đã bám sát chủ đề phỏng vấn cơ bản; nên đi thẳng vào trọng tâm câu hỏi trong 10 giây đầu.'
+        : 'Addressed the core interview topic; lead with the direct answer in the first 10 seconds.',
+      starScore: 65,
+      starComment: isVi
+        ? 'Cần bổ sung rõ phần Hành động cá nhân (Action) và Kết quả đo lường được (Result).'
+        : 'Strengthen the Action and measurable Result steps of STAR.',
+      domainVocabGood: ['collaborate', 'deadline', 'project', 'results'],
+      domainVocabMissing: ['take ownership', 'measurable impact', 'stakeholders', 'trade-off'],
+      sampleAnswerNatural:
+        'In my previous role, we faced a tight deadline on a key deliverable. I broke the work into smaller priorities, aligned daily with the team, and we delivered on time with positive feedback.',
+      sampleAnswerAdvanced:
+        'When our team encountered an unexpected scope shift two weeks before launch, I took ownership of re-prioritizing the roadmap and aligning stakeholders on clear trade-offs. As a measurable result, we launched on schedule and reduced rework by 25%.',
+    };
+  }
+
+  return base;
 }
 
 function inputRateFor(provider: Provider): number {
@@ -77,6 +136,7 @@ function createVoiceClient(
   topicPrompt?: string,
   textOnly = false,
   initialUserMessage?: string,
+  promptOptions?: RolePromptOptions,
 ): VoiceClient {
   if (textOnly) {
     const chatProvider: Provider =
@@ -104,15 +164,32 @@ function createVoiceClient(
       topicPrompt,
       true,
       initialUserMessage,
+      promptOptions,
     );
   }
   if (provider.kind === 'openai-realtime') {
     return new OpenAIRealtimeClient(callbacks, provider, apiKey, role, voice, topicPrompt);
   }
   if (provider.kind === 'openai-chat') {
-    return new BrowserChatVoiceClient(callbacks, provider, apiKey, role, voice, topicPrompt, false, initialUserMessage);
+    return new BrowserChatVoiceClient(
+      callbacks,
+      provider,
+      apiKey,
+      role,
+      voice,
+      topicPrompt,
+      false,
+      initialUserMessage,
+      promptOptions,
+    );
   }
-  return new GeminiLiveClient(callbacks, provider, apiKey, role, voice, topicPrompt);
+  return new GeminiLiveClient(callbacks, provider, apiKey, role, voice, topicPrompt, promptOptions);
+}
+
+export interface StartSessionOptions {
+  vietnameseHints?: boolean;
+  speechSpeed?: number;
+  interviewConfig?: InterviewConfig;
 }
 
 export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (next: ProviderSettings) => void) {
@@ -121,6 +198,8 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isTalking, setIsTalking] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [micVolume, setMicVolume] = useState(0);
   const [aiVolume, setAiVolume] = useState(0);
@@ -141,14 +220,16 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   const connectTimerRef = useRef<number | null>(null);
   const attemptTimerRef = useRef<number | null>(null);
   const sessionActiveRef = useRef(false);
+  const isPausedRef = useRef(false);
   const captureStartedRef = useRef(false);
   const sessionModeRef = useRef<'voice' | 'text'>('voice');
   const pendingTextRef = useRef<string | null>(null);
   const secondsRef = useRef(0);
   const sessionVocabCountRef = useRef(0);
   const sessionVocabCardsRef = useRef<VocabCard[]>([]);
-  const activeRoleRef = useRef<CoachRole>('ielts_examiner');
+  const activeRoleRef = useRef<CoachRole>('job_interview');
   const activeTopicTitleRef = useRef<string | undefined>(undefined);
+  const activeInterviewConfigRef = useRef<InterviewConfig | undefined>(undefined);
   const transcriptRef = useRef<TranscriptEntry[]>([]);
   const feedbackLogsRef = useRef<FeedbackLog[]>([]);
   const reportProviderRef = useRef<Provider | null>(null);
@@ -156,6 +237,11 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   const sessionSeqRef = useRef(0);
   const attemptSeqRef = useRef(0);
   const settingsRef = useRef(settings);
+
+  // Keep Android screen awake while connected in voice mode and not paused
+  const { isLocked: isWakeLockActive } = useWakeLock(
+    phase === 'connected' && sessionMode === 'voice' && !isPaused,
+  );
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -169,7 +255,7 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     try {
       localStorage.setItem(VOCAB_STORAGE_KEY, JSON.stringify(vocabCards));
     } catch {
-      // storage may be unavailable (private mode); deck simply won't persist
+      // storage unavailable
     }
   }, [vocabCards]);
 
@@ -209,6 +295,28 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     playerRef.current = null;
     clientRef.current = null;
     captureStartedRef.current = false;
+    isPausedRef.current = false;
+  }, []);
+
+  // Auto-pause mic & stop playback cleanly if user switches apps or hides tab on Android
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && sessionActiveRef.current && sessionModeRef.current === 'voice') {
+        if (!isPausedRef.current) {
+          isPausedRef.current = true;
+          setIsPaused(true);
+          recorderRef.current?.setMuted(true);
+          clientRef.current?.setMuted?.(true);
+          playerRef.current?.stopAll();
+          setMicVolume(0);
+          setAiVolume(0);
+          setIsTalking(false);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, []);
 
   const persistProviderKey = useCallback(
@@ -264,9 +372,10 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     const corrections = feedbackLogsRef.current;
     const sessionVocab = sessionVocabCardsRef.current;
     const reportProvider = reportProviderRef.current;
+    const activeRole = activeRoleRef.current;
 
     const fallbackBand = Math.round(heuristicBand(corrections.length, vocabCount) * 2) / 2;
-    const fallbackReport = buildFallbackReport(fallbackBand);
+    const fallbackReport = buildFallbackReport(fallbackBand, activeRole);
 
     setShowSummary(true);
 
@@ -296,9 +405,13 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     setReportStatus('loading');
 
     const reportSessionSeq = sessionSeqRef.current;
-    generateSessionReport(reportProvider, transcriptText, corrections)
+    generateSessionReport(reportProvider, transcriptText, corrections, {
+      role: activeRole,
+      interviewConfig: activeInterviewConfigRef.current,
+      lang: getLang(),
+    })
       .then((result) => {
-        if (reportSessionSeq !== sessionSeqRef.current) return; // a new session owns the UI now
+        if (reportSessionSeq !== sessionSeqRef.current) return;
         setReport(result.report);
         setReportStatus('ready');
         recordHistoryItem(
@@ -339,6 +452,8 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
       teardownRefs();
       setPhase('idle');
       setIsTalking(false);
+      setIsProcessing(false);
+      setIsPaused(false);
       setIsMuted(false);
       setMicVolume(0);
       setAiVolume(0);
@@ -350,11 +465,54 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => {
       const next = !prev;
-      recorderRef.current?.setMuted(next);
-      clientRef.current?.setMuted?.(next);
+      if (!isPausedRef.current) {
+        recorderRef.current?.setMuted(next);
+        clientRef.current?.setMuted?.(next);
+      }
       if (next) setMicVolume(0);
       return next;
     });
+  }, []);
+
+  const togglePause = useCallback(() => {
+    if (!sessionActiveRef.current) return;
+    setIsPaused((prev) => {
+      const next = !prev;
+      isPausedRef.current = next;
+      if (next) {
+        recorderRef.current?.setMuted(true);
+        clientRef.current?.setMuted?.(true);
+        playerRef.current?.stopAll();
+        setMicVolume(0);
+        setAiVolume(0);
+        setIsTalking(false);
+      } else {
+        playerRef.current?.unlock().catch(() => {});
+        recorderRef.current?.setMuted(isMuted);
+        clientRef.current?.setMuted?.(isMuted);
+      }
+      return next;
+    });
+  }, [isMuted]);
+
+  const addFlashcard = useCallback((card: Omit<VocabCard, 'id' | 'timestamp'>) => {
+    const cleanWord = card.word.trim().toLowerCase();
+    if (!cleanWord) return;
+    const newCard: VocabCard = {
+      ...card,
+      id: Math.random().toString(36).slice(2, 9),
+      timestamp: new Date().toLocaleTimeString(),
+    };
+    setVocabCards((prev) => {
+      if (prev.some((c) => c.word.trim().toLowerCase() === cleanWord)) return prev;
+      return [newCard, ...prev];
+    });
+    sessionVocabCardsRef.current = [
+      newCard,
+      ...sessionVocabCardsRef.current.filter((c) => c.word.trim().toLowerCase() !== cleanWord),
+    ];
+    sessionVocabCountRef.current += 1;
+    setSessionVocabCount((n) => n + 1);
   }, []);
 
   const startSession = async (
@@ -363,8 +521,14 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     topicPrompt?: string,
     topicTitle?: string,
     mode: 'voice' | 'text' = 'voice',
+    options?: StartSessionOptions,
   ) => {
     if (sessionActiveRef.current) return;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setError(t('err.offline'));
+      return;
+    }
 
     const voiceProvider = findProvider(settingsRef.current, settingsRef.current.voiceProviderId);
     if (!voiceProvider || voiceProvider.keys.length === 0) {
@@ -384,6 +548,9 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     setReport(null);
     setReportStatus('idle');
     setIsMuted(false);
+    setIsPaused(false);
+    setIsProcessing(false);
+    isPausedRef.current = false;
     setSessionMode(mode);
     sessionModeRef.current = mode;
     setFeedbackLogs([]);
@@ -396,18 +563,31 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     secondsRef.current = 0;
     activeRoleRef.current = role;
     activeTopicTitleRef.current = topicTitle;
+    activeInterviewConfigRef.current = options?.interviewConfig;
     reportProviderRef.current = reportProvider;
     sessionActiveRef.current = true;
     reconnectCountRef.current = 0;
     sessionSeqRef.current += 1;
     attemptSeqRef.current += 1;
 
+    const promptOptions: RolePromptOptions = {
+      bilingualCorrections: getLang() === 'vi',
+      vietnameseHints: !!options?.vietnameseHints,
+      speechSpeed: options?.speechSpeed ?? 1.0,
+    };
+
     try {
-      playerRef.current = new AudioPlayer();
+      playerRef.current = new AudioPlayer(options?.speechSpeed ?? 1.0);
       playerRef.current.onVolumeChange = (vol) => {
         setAiVolume(vol);
         setIsTalking(vol > 0.05);
+        if (vol > 0.05) setIsProcessing(false);
       };
+      playerRef.current.onAutoplayBlocked = () => {
+        setNotice(t('err.audioAutoplay'));
+      };
+      // Synchronously unlock AudioContext on Android Chrome inside user click gesture
+      await playerRef.current.unlock();
     } catch (err) {
       console.error('Failed to create audio player:', err);
       abortWithError(t('err.audioPlayer'));
@@ -415,7 +595,6 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     }
 
     const beginCapture = async (provider: Provider) => {
-      // In text mode or BrowserChatVoiceClient, do not open AudioRecorder getUserMedia stream
       if (sessionModeRef.current !== 'text' && provider.kind !== 'openai-chat') {
         recorderRef.current = new AudioRecorder();
         recorderRef.current.onVolumeChange = (vol) => {
@@ -423,14 +602,18 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
         };
         await recorderRef.current.start(
           (chunk) => {
-            clientRef.current?.sendAudioChunk(chunk);
+            if (!isPausedRef.current) {
+              clientRef.current?.sendAudioChunk(chunk);
+            }
           },
           inputRateFor(provider),
         );
       }
       timerRef.current = window.setInterval(() => {
-        secondsRef.current += 1;
-        setSessionSeconds(secondsRef.current);
+        if (!isPausedRef.current) {
+          secondsRef.current += 1;
+          setSessionSeconds(secondsRef.current);
+        }
       }, 1000);
     };
 
@@ -451,7 +634,8 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
 
         const err = typeof messageOrErr === 'string' ? null : messageOrErr;
         const kind: ProviderErrorKind = err?.kind ?? 'unknown';
-        const message = err?.message ?? String(messageOrErr);
+        const rawMessage = err?.message ?? String(messageOrErr);
+        const message = kind === 'rate_limited' ? t('err.rateLimited') : rawMessage;
 
         if (!ready) {
           if (isRotatable(kind) && attemptsSoFar + 1 < provider.keys.length) {
@@ -461,9 +645,10 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
           } else if (
             provider.kind === 'gemini-live' &&
             kind === 'network' &&
-            !/cannot reach|نمی‌توان به/i.test(message) &&
+            !/cannot reach/i.test(rawMessage) &&
             typeof window !== 'undefined' &&
-            ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
+            ((window as unknown as Record<string, unknown>).SpeechRecognition ||
+              (window as unknown as Record<string, unknown>).webkitSpeechRecognition)
           ) {
             const hybridFallback: Provider = {
               ...provider,
@@ -471,12 +656,10 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
               baseUrl: 'https://generativelanguage.googleapis.com',
               model: provider.reportModel || 'gemini-2.5-flash',
             };
-            setNotice(
-              'WebSocket جمینای توسط اینترنت/VPN محدود شد — سوییچ خودکار به حالت مکالمه صوتی هیبرید جمینای انجام شد.',
-            );
+            setNotice(t('notice.hybridFallback'));
             attemptTimerRef.current = window.setTimeout(() => startAttempt(hybridFallback, 0), 200);
           } else {
-            if (/User location is not supported|cannot reach|نمی‌توان به/i.test(message)) {
+            if (/User location is not supported|cannot reach/i.test(rawMessage)) {
               const altProvider = settingsRef.current.providers.find(
                 (p) =>
                   p.id !== provider.id &&
@@ -485,9 +668,7 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
                   p.keys.length > 0,
               );
               if (altProvider) {
-                setNotice(
-                  `سرور جمینای روی این فیلترشکن مسدود است (User location is not supported) — سوییچ خودکار به «${altProvider.name}» انجام شد.`,
-                );
+                setNotice(t('notice.altProvider', { name: altProvider.name }));
                 attemptTimerRef.current = window.setTimeout(() => startAttempt(altProvider, 0), 200);
                 return;
               }
@@ -501,8 +682,6 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
           return;
         }
 
-        // Mid-session loss: bounded reconnect. Network drops keep the same
-        // key (the failure said nothing about the key); key-class errors rotate.
         const rotated = shouldRotateOnReconnect(kind);
         const budget = Math.max(1, provider.keys.length);
         const networkBudget = 1;
@@ -552,7 +731,8 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
           }
         },
         onAudioData: (base64) => {
-          if (stale()) return;
+          if (stale() || isPausedRef.current) return;
+          setIsProcessing(false);
           playerRef.current?.playChunk(base64);
         },
         onInterrupted: () => {
@@ -563,9 +743,15 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
         onTalkingChange: (talking) => {
           if (stale()) return;
           setIsTalking(talking);
+          if (talking) setIsProcessing(false);
         },
         onTranscript: (speaker, text, finished) => {
           if (stale()) return;
+          if (speaker === 'user' && finished) {
+            setIsProcessing(true);
+          } else if (speaker === 'model') {
+            setIsProcessing(false);
+          }
           const next = mergeTranscript(transcriptRef.current, speaker, text, finished);
           transcriptRef.current = next;
           setTranscript(next);
@@ -574,12 +760,21 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
           if (stale()) return;
           const cleanWord = card.word.trim().toLowerCase();
           if (!cleanWord) return;
+          const roleTags = getTagsForRole(activeRoleRef.current);
+          const lastCoachQ = [...transcriptRef.current]
+            .reverse()
+            .find((e) => e.role === 'model' && e.text.includes('?'))?.text;
+          const enrichedCard: VocabCard = {
+            ...card,
+            tags: Array.from(new Set([...(card.tags || []), ...roleTags])),
+            ...(lastCoachQ && !card.sourceQuestion ? { sourceQuestion: lastCoachQ.slice(0, 140) } : {}),
+          };
           setVocabCards((prev) => {
             if (prev.some((c) => c.word.trim().toLowerCase() === cleanWord)) return prev;
-            return [card, ...prev];
+            return [enrichedCard, ...prev];
           });
           sessionVocabCardsRef.current = [
-            card,
+            enrichedCard,
             ...sessionVocabCardsRef.current.filter((c) => c.word.trim().toLowerCase() !== cleanWord),
           ];
           sessionVocabCountRef.current += 1;
@@ -587,7 +782,14 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
         },
         onFeedbackGiven: (feedback) => {
           if (stale()) return;
-          setFeedbackLogs((prev) => [feedback, ...prev]);
+          const lastCoachQ = [...transcriptRef.current]
+            .reverse()
+            .find((e) => e.role === 'model' && e.text.includes('?'))?.text;
+          const enriched: FeedbackLog = {
+            ...feedback,
+            ...(lastCoachQ && !feedback.sourceQuestion ? { sourceQuestion: lastCoachQ.slice(0, 140) } : {}),
+          };
+          setFeedbackLogs((prev) => [enriched, ...prev]);
         },
         onError: (err) => {
           fail(typeof err === 'string' ? new ProviderError('unknown', err) : err);
@@ -618,6 +820,7 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
         topicPrompt,
         sessionModeRef.current === 'text',
         initialUserMessage ?? undefined,
+        promptOptions,
       );
       clientRef.current.connect();
 
@@ -638,17 +841,19 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
       voice: VoiceName = 'Aoede',
       topicPrompt?: string,
       topicTitle?: string,
+      options?: StartSessionOptions,
     ) => {
       const trimmed = text.trim();
       if (!trimmed) return;
 
       if (sessionActiveRef.current && clientRef.current) {
+        setIsProcessing(true);
         clientRef.current.sendTextMessage?.(trimmed);
         return;
       }
 
       pendingTextRef.current = trimmed;
-      startSession(role, voice, topicPrompt, topicTitle, 'text');
+      startSession(role, voice, topicPrompt, topicTitle, 'text', options);
     },
     [],
   );
@@ -656,11 +861,13 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   const endSession = useCallback(() => {
     if (!sessionActiveRef.current) return;
     sessionActiveRef.current = false;
-    attemptSeqRef.current += 1; // invalidate any in-flight client callbacks
+    attemptSeqRef.current += 1;
 
     teardownRefs();
     setPhase('idle');
     setIsTalking(false);
+    setIsProcessing(false);
+    setIsPaused(false);
     setIsMuted(false);
     setMicVolume(0);
     setAiVolume(0);
@@ -670,18 +877,15 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
   }, [teardownRefs, finalizeSessionAssessment]);
 
   const clearError = useCallback(() => setError(null), []);
-
   const clearNotice = useCallback(() => setNotice(null), []);
-
   const clearVocab = useCallback(() => setVocabCards([]), []);
-
   const deleteVocabCard = useCallback((id: string) => {
     setVocabCards((prev) => prev.filter((c) => c.id !== id));
   }, []);
-
   const clearHistory = useCallback(() => setHistoryEntries([]), []);
 
   const openHistoricalReport = useCallback((entry: SessionHistoryEntry) => {
+    activeRoleRef.current = entry.role;
     setSessionSeconds(entry.durationSeconds);
     setSessionVocabCount(entry.wordsRecordedCount);
     if (entry.transcript && entry.transcript.length > 0) {
@@ -731,11 +935,16 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     notice,
     clearNotice,
     isTalking,
+    isProcessing,
+    isPaused,
+    togglePause,
     isMuted,
     toggleMute,
+    isWakeLockActive,
     micVolume,
     aiVolume,
     vocabCards,
+    addFlashcard,
     clearVocab,
     deleteVocabCard,
     historyEntries,

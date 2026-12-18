@@ -6,6 +6,7 @@ import { ProgressModulesTab } from './components/ProgressModulesTab';
 import { HistoryMeetingsTab } from './components/HistoryMeetingsTab';
 import { MoreSettingsTab } from './components/MoreSettingsTab';
 import { LiveCallScreen } from './components/LiveCallScreen';
+import { VocabularyMode } from './components/VocabularyMode';
 import { ApiKeyWizardModal } from './components/ApiKeyWizardModal';
 import { PlacementModal, PendingAssessmentInput } from './components/PlacementModal';
 import { OnboardingModal } from './components/OnboardingModal';
@@ -113,6 +114,11 @@ import {
   pushCloudSnapshot,
 } from './services/cloud-sync';
 import { parseBackupJson, serializeBackup } from './utils/backup';
+import {
+  TargetWordItem,
+  buildVocabActivationPrompt,
+  vocabCardsToTargetWords,
+} from './utils/target-words';
 
 const PREFS_STORAGE_KEY = 'speakai_prefs';
 
@@ -169,6 +175,8 @@ export default function App() {
 
   // Modals
   const [isApiKeyWizardOpen, setIsApiKeyWizardOpen] = useState(false);
+  const [isVocabModeOpen, setIsVocabModeOpen] = useState(false);
+  const [activeTargetWords, setActiveTargetWords] = useState<TargetWordItem[]>([]);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isPlacementOpen, setIsPlacementOpen] = useState(false);
   const [isReassessmentMode, setIsReassessmentMode] = useState(false);
@@ -280,6 +288,8 @@ export default function App() {
     interruptAiAndListen,
     micVolumeRef,
     aiVolumeRef,
+    sessionSecondsRef,
+    sessionSpokenSecondsRef,
     vocabCards,
     addFlashcard,
     clearVocab,
@@ -290,8 +300,6 @@ export default function App() {
     replaceHistoryEntries,
     feedbackLogs,
     transcript,
-    sessionSeconds,
-    sessionSpokenSeconds,
     stats,
     showSummary,
     setShowSummary,
@@ -301,7 +309,8 @@ export default function App() {
     endSession,
   } = useGeminiLive(settings, updateSettings, audioBoost);
 
-  // Active Speaking Time Tracker (real speaking seconds only)
+  // Active Speaking Time Tracker (batched every 15s + on call end to avoid 1s App re-renders during live call)
+  const pendingActiveSecondsRef = useRef<number>(0);
   const recordActiveSeconds = useCallback((seconds: number) => {
     if (seconds <= 0) return;
     setGamification((prev) => {
@@ -312,15 +321,34 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isConnected) return;
+    if (!isConnected) {
+      if (pendingActiveSecondsRef.current > 0) {
+        const flush = pendingActiveSecondsRef.current;
+        pendingActiveSecondsRef.current = 0;
+        recordActiveSeconds(flush);
+      }
+      return;
+    }
     const timer = window.setInterval(() => {
       const userActivelySpeaking =
         sessionMode === 'voice' && !isPaused && !isMuted && !isTalking && micVolumeRef.current > 0.04;
       if (userActivelySpeaking) {
-        recordActiveSeconds(1);
+        pendingActiveSecondsRef.current += 1;
+        if (pendingActiveSecondsRef.current >= 15) {
+          const flush = pendingActiveSecondsRef.current;
+          pendingActiveSecondsRef.current = 0;
+          recordActiveSeconds(flush);
+        }
       }
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (pendingActiveSecondsRef.current > 0) {
+        const flush = pendingActiveSecondsRef.current;
+        pendingActiveSecondsRef.current = 0;
+        recordActiveSeconds(flush);
+      }
+    };
   }, [isConnected, sessionMode, isPaused, isMuted, isTalking, micVolumeRef, recordActiveSeconds]);
 
   // Streak & Achievements
@@ -559,12 +587,18 @@ export default function App() {
   };
 
   // Start a voice call with automatic API Key Wizard guard
-  const launchVoiceCall = (targetRole: CoachRole, customTopic?: string) => {
+  const launchVoiceCall = (
+    targetRole: CoachRole,
+    customTopic?: string,
+    overridePrompt?: string,
+    targetWords: TargetWordItem[] = [],
+  ) => {
     // Synchronously unlock Android Chrome AudioContext & SpeechSynthesis inside click gesture
     unlockAudioSync();
 
     const startNow = () => {
       setRole(targetRole);
+      setActiveTargetWords(targetWords);
       const label = customTopic || MODE_LABELS[targetRole] || 'Gia sư AI';
 
       const interestsList = [...onboarding.interests, onboarding.customInterest].filter(Boolean).join(', ');
@@ -574,11 +608,13 @@ export default function App() {
           : '';
       const personaNote = `You are ${onboarding.tutorName}, a warm Fluently-style AI English speaking coach. User interests: ${interestsList || 'daily life & career'}. Correction style: ${onboarding.correctionStyle === 'gentle_end_of_turn' ? 'gentle brief tip at end of turn' : 'save corrections for end of session'}. ${recentMistakeNote}`;
 
-      let prompt = personaNote;
-      if (targetRole === 'job_interview') {
-        prompt = `${personaNote}\n\n${buildInterviewPrompt(interviewConfig)}`;
-      } else if (customTopic) {
-        prompt = `${personaNote}\n\nFocus this speaking session on the topic: "${customTopic}". Start with a warm, engaging opening question.`;
+      let prompt = overridePrompt || personaNote;
+      if (!overridePrompt) {
+        if (targetRole === 'job_interview') {
+          prompt = `${personaNote}\n\n${buildInterviewPrompt(interviewConfig)}`;
+        } else if (customTopic) {
+          prompt = `${personaNote}\n\nFocus this speaking session on the topic: "${customTopic}". Start with a warm, engaging opening question.`;
+        }
       }
 
       startSession(targetRole, voice, prompt, label, 'voice', {
@@ -596,6 +632,25 @@ export default function App() {
     }
     startNow();
   };
+
+  const handleStartVocabCall = (topicTitle: string, words: TargetWordItem[]) => {
+    setIsVocabModeOpen(false);
+    const vocabPrompt = buildVocabActivationPrompt(onboarding.tutorName, topicTitle, words);
+    launchVoiceCall('vocabulary_builder', `Từ vựng: ${topicTitle}`, vocabPrompt, words);
+  };
+
+  const handleTargetWordHit = useCallback((_word: string) => {
+    setGamification((prev) => {
+      const fresh = resetDailyQuestsIfNewDay(prev);
+      const next: GamificationState = {
+        ...fresh,
+        xp: fresh.xp + 10,
+        dailyMiniGameOrFlashcardCount: fresh.dailyMiniGameOrFlashcardCount + 1,
+      };
+      saveGamificationState(next);
+      return next;
+    });
+  }, []);
 
   const launchPlacementTest = (reassessment = false) => {
     setPendingAssessmentEval(null);
@@ -824,6 +879,7 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
               }}
               onStartPlacement={() => launchPlacementTest(false)}
               onStartQuickCall={(targetRole, customTopic) => launchVoiceCall(targetRole, customTopic)}
+              onOpenVocabularyMode={() => setIsVocabModeOpen(true)}
             />
           )}
 
@@ -875,6 +931,12 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
               onOpenPlacement={() => launchPlacementTest(placements.length > 0)}
               onToggleTheme={handleToggleTheme}
               onDeleteVocabCard={deleteVocabCard}
+              onPracticeSavedVocab={() => {
+                const words = vocabCardsToTargetWords(vocabCards, 4);
+                if (words.length > 0) {
+                  handleStartVocabCall('Ôn từ bạn đã lưu', words);
+                }
+              }}
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}
               onWipeAllData={handleWipeAllData}
@@ -898,8 +960,8 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
         phase={phase}
         role={role}
         tutorName={onboarding.tutorName}
-        sessionSeconds={sessionSeconds}
-        sessionSpokenSeconds={sessionSpokenSeconds}
+        sessionSecondsRef={sessionSecondsRef}
+        sessionSpokenSecondsRef={sessionSpokenSecondsRef}
         todayActiveMinutes={todayActiveMinutes}
         dailyGoalMinutes={dailyGoalMinutes}
         isTalking={isTalking}
@@ -917,6 +979,11 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
         onChangeSupportLevel={handleSupportLevelChange}
         interests={[...onboarding.interests, onboarding.customInterest].filter(Boolean)}
         translationProvider={reportProvider}
+        fallbackProviders={settings.providers.filter((p) => p.keys && p.keys.length > 0)}
+        pinnedTargetWords={activeTargetWords}
+        vocabCards={vocabCards}
+        onSaveVocabCard={addFlashcard}
+        onTargetWordHit={handleTargetWordHit}
         error={error}
         notice={notice}
         audioBoost={audioBoost}
@@ -924,11 +991,24 @@ Keep every spoken turn concise (1-2 natural sentences), speak first immediately 
         onStartSpeaking={startUserTurn}
         onStopAndSend={stopAndSendUserTurn}
         onInterruptAi={interruptAiAndListen}
-        onEndCall={endSession}
+        onEndCall={() => {
+          setActiveTargetWords([]);
+          endSession();
+        }}
         onOpenApiKeyWizard={() => {
+          setActiveTargetWords([]);
           endSession();
           setIsApiKeyWizardOpen(true);
         }}
+      />
+
+      {/* 3-STEP FLUENTLY VOCABULARY MODE */}
+      <VocabularyMode
+        isOpen={isVocabModeOpen}
+        savedVocabCards={vocabCards}
+        onClose={() => setIsVocabModeOpen(false)}
+        onStartVocabCall={handleStartVocabCall}
+        onOpenVocabNotebook={() => setActiveTab('more')}
       />
 
       {/* 2-STEP API KEY WIZARD MODAL */}

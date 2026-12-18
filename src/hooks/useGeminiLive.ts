@@ -367,7 +367,7 @@ export function useGeminiLive(
     transcriptFlushTimerRef.current = window.setTimeout(() => {
       transcriptFlushTimerRef.current = null;
       setTranscript(transcriptRef.current);
-    }, 80);
+    }, 110);
   }, []);
 
   const setTalkingDiscrete = useCallback((next: boolean) => {
@@ -901,10 +901,8 @@ export function useGeminiLive(
         timerRef.current = window.setInterval(() => {
           if (!isPausedRef.current) {
             secondsRef.current += 1;
-            setSessionSeconds(secondsRef.current);
             if (!isMutedRef.current && !isTalkingRef.current && micVolumeRef.current > 0.04) {
               spokenSecondsRef.current += 1;
-              setSessionSpokenSeconds(spokenSecondsRef.current);
             }
           }
         }, 1000);
@@ -1085,7 +1083,6 @@ export function useGeminiLive(
             const estSec = Math.max(1, Math.round(words / 2.2));
             if (spokenSecondsRef.current < estSec) {
               spokenSecondsRef.current += estSec;
-              setSessionSpokenSeconds(spokenSecondsRef.current);
             }
           } else if (speaker === 'model') {
             setIsProcessing(false);
@@ -1222,6 +1219,7 @@ export function useGeminiLive(
     micVolumeRef.current = 0;
     aiVolumeRef.current = 0;
     setSessionSeconds(finalDuration);
+    setSessionSpokenSeconds(finalSpoken);
 
     if (endedMode === 'assessment' && endedHandler) {
       onAssessmentEndRef.current = null;
@@ -1316,6 +1314,8 @@ export function useGeminiLive(
     isWakeLockActive,
     micVolumeRef,
     aiVolumeRef,
+    sessionSecondsRef: secondsRef,
+    sessionSpokenSecondsRef: spokenSecondsRef,
     vocabCards,
     addFlashcard,
     clearVocab,

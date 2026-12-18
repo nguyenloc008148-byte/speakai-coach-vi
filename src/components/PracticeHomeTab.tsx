@@ -41,6 +41,7 @@ interface Props {
   onSelectTutorAvatar: (name: string, gender: 'female' | 'male', voice: string) => void;
   onStartPlacement: () => void;
   onStartQuickCall: (role: CoachRole, customTopic?: string) => void;
+  onOpenVocabularyMode: () => void;
 }
 
 export const TUTOR_CHARACTERS = [
@@ -189,6 +190,7 @@ export const PracticeHomeTab: React.FC<Props> = ({
   onSelectTutorAvatar,
   onStartPlacement,
   onStartQuickCall,
+  onOpenVocabularyMode,
 }) => {
   const [showStreakSheet, setShowStreakSheet] = useState(false);
   const [showTutorSheet, setShowTutorSheet] = useState(false);
@@ -342,7 +344,7 @@ export const PracticeHomeTab: React.FC<Props> = ({
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
-            onClick={() => onStartQuickCall('vocabulary_builder')}
+            onClick={onOpenVocabularyMode}
             className="fluently-card p-4 text-left flex flex-col justify-between min-h-[126px] hover:border-brand/40 transition active:scale-[0.98]"
           >
             <div className="w-11 h-11 rounded-2xl bg-mint-soft text-mint flex items-center justify-center">
@@ -350,7 +352,7 @@ export const PracticeHomeTab: React.FC<Props> = ({
             </div>
             <div className="mt-3">
               <p className="text-sm font-extrabold text-ink">Luyện Từ vựng</p>
-              <p className="text-[11px] text-inkMuted mt-0.5">Học & đặt câu tức thì</p>
+              <p className="text-[11px] text-inkMuted mt-0.5">4 từ mục tiêu • Nói kích hoạt</p>
             </div>
           </button>
 

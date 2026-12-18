@@ -1,51 +1,75 @@
 import { CoachRole, Provider, SupportLevel } from '../types';
 import { cleanApiKey, isGoogleApiKey, normalizeBaseUrl } from './providers';
-import { buildContextualSuggestions } from './level-support';
+import { sanitizeAiText } from '../utils/transcript-sanitizer';
 
 export interface CallAssistSuggestion {
   en: string;
   vi: string;
+  starter: string;
+}
+
+export interface CallAssistVocabItem {
+  word: string;
+  phonetic: string;
+  viMeaning: string;
+  level: 'A2' | 'B1' | 'B2' | 'C1';
+  example?: string;
+}
+
+export interface CallAssistWordUpgrade {
+  original: string;
+  better: string;
+  viExplain: string;
 }
 
 export interface CallAssistResult {
   viTranslation: string;
   suggestions: CallAssistSuggestion[];
-  source: 'api' | 'cache' | 'fallback';
+  vocabToUse: CallAssistVocabItem[];
+  wordUpgrade: CallAssistWordUpgrade | null;
+  source: 'api' | 'cache' | 'error';
+  error?: string;
 }
 
 export interface FetchCallAssistOptions {
-  aiText: string;
+  aiMessage: string;
+  userLastMessage?: string;
   role: CoachRole;
   supportLevel: SupportLevel;
   interests?: string[];
   provider?: Provider | null;
+  fallbackProviders?: Provider[];
   signal?: AbortSignal;
   timeoutMs?: number;
 }
 
+export interface WordLookupResult {
+  word: string;
+  phonetic: string;
+  viMeaning: string;
+  level?: string;
+  example?: string;
+  source: 'api' | 'cache' | 'error';
+  error?: string;
+}
+
 const FAST_GEMINI_ASSIST_MODELS = [
-  'gemini-2.5-flash-lite',
   'gemini-2.5-flash',
   'gemini-2.0-flash',
-];
-
-const LOCAL_VI_FALLBACK_PATTERNS: [RegExp, string][] = [
-  [/how are you|how's your day|how is it going/i, 'Hôm nay bạn thế nào? Mọi việc ổn chứ?'],
-  [/tell me about yourself|introduce yourself/i, 'Hãy giới thiệu ngắn gọn về bản thân bạn nhé.'],
-  [/what do you think|your opinion/i, 'Bạn nghĩ sao về điều này? Hãy chia sẻ quan điểm của bạn.'],
-  [/great job|well done|nice answer|excellent/i, 'Tuyệt vời! Bạn vừa trả lời rất tốt và tự nhiên.'],
-  [/can you give an example|for example/i, 'Bạn có thể đưa ra một ví dụ cụ thể không?'],
-  [/what is your biggest challenge|difficult situation/i, 'Thử thách lớn nhất bạn từng gặp là gì và bạn đã xử lý ra sao?'],
-  [/let's practice|ready to start|welcome/i, 'Chào mừng bạn! Mình cùng bắt đầu luyện nói nhé.'],
-  [/what do you do|your job|your role|work/i, 'Công việc hiện tại của bạn là gì và bạn làm những mảng nào?'],
-  [/hobby|hobbies|free time|weekend/i, 'Thời gian rảnh hoặc cuối tuần bạn thường thích làm gì?'],
+  'gemini-2.5-flash-lite',
 ];
 
 const assistCache = new Map<string, CallAssistResult>();
-const MAX_CACHE_ENTRIES = 60;
+const wordLookupCache = new Map<string, WordLookupResult>();
+const MAX_CACHE_ENTRIES = 80;
 
-function cacheKey(aiText: string, role: CoachRole, level: SupportLevel): string {
-  return `${level}|${role}|${aiText.trim().toLowerCase().slice(0, 220)}`;
+function cacheKey(
+  aiMessage: string,
+  userLastMessage: string,
+  role: CoachRole,
+  level: SupportLevel,
+): string {
+  return `${level}|${role}|${aiMessage.trim().toLowerCase().slice(0, 220)}|${userLastMessage.trim().toLowerCase().slice(0, 120)}`;
 }
 
 function setAssistCache(key: string, value: CallAssistResult): void {
@@ -58,66 +82,55 @@ function setAssistCache(key: string, value: CallAssistResult): void {
 
 export function clearCallAssistCache(): void {
   assistCache.clear();
+  wordLookupCache.clear();
 }
 
 export function getCallAssistCacheSize(): number {
   return assistCache.size;
 }
 
-function levelGuidance(level: SupportLevel): string {
-  if (level === 'basic') {
-    return 'CEFR A1-A2: very short, simple everyday English sentences (6-12 words each).';
-  }
-  if (level === 'intermediate') {
-    return 'CEFR B1: natural conversational English sentences (10-16 words each) with clear connectors.';
-  }
-  return 'CEFR B2-C1: articulate, natural native-like replies (12-20 words each) with strong phrasing.';
+function levelLabel(level: SupportLevel): string {
+  if (level === 'basic') return 'A1-A2';
+  if (level === 'intermediate') return 'B1';
+  return 'B2-C1';
 }
 
-export function buildFallbackCallAssist(
-  aiText: string,
-  role: CoachRole,
-  supportLevel: SupportLevel,
-  interests: string[] = [],
-): CallAssistResult {
-  const clean = (aiText || '').trim();
-  let viTranslation = '';
-  for (const [pattern, vi] of LOCAL_VI_FALLBACK_PATTERNS) {
-    if (pattern.test(clean)) {
-      viTranslation = vi;
-      break;
-    }
+function levelGuidance(level: SupportLevel): string {
+  if (level === 'basic') {
+    return 'CEFR A1-A2: short, clear everyday English replies (6-13 words each, max 18 words).';
   }
-  if (!viTranslation) {
-    viTranslation = clean
-      ? 'Gia sư vừa đặt câu hỏi tiếng Anh ở trên — hãy bám theo từ khóa chính hoặc chọn 1 gợi ý bên dưới để trả lời.'
-      : '';
+  if (level === 'intermediate') {
+    return 'CEFR B1: natural conversational English replies (8-16 words each, max 18 words).';
   }
+  return 'CEFR B2-C1: articulate, native-like replies (10-18 words each, strictly max 18 words).';
+}
 
-  const suggestions = buildContextualSuggestions(clean, role, supportLevel, interests)
-    .slice(0, 3)
-    .map((card) => ({
-      en: card.en,
-      vi: card.vi,
-    }));
+function normalizeCefrBadge(raw: unknown): 'A2' | 'B1' | 'B2' | 'C1' {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s === 'A2' || s === 'A1') return 'A2';
+  if (s === 'B1') return 'B1';
+  if (s === 'C1' || s === 'C2') return 'C1';
+  return 'B2';
+}
 
+function makeErrorResult(error: string): CallAssistResult {
   return {
-    viTranslation,
-    suggestions,
-    source: 'fallback',
+    viTranslation: '',
+    suggestions: [],
+    vocabToUse: [],
+    wordUpgrade: null,
+    source: 'error',
+    error,
   };
 }
 
 /**
- * Safely parses JSON returned by Flash/Chat models into `{ viTranslation, suggestions }`.
- * Handles raw JSON, markdown ```json fences, and slightly malformed payloads.
+ * Safely parses JSON returned by Flash/Chat models into the 4-field CallAssistResult.
+ * NEVER fabricates hardcoded off-topic suggestions or fake Vietnamese translations.
  */
-export function parseCallAssistResponse(
-  rawText: string,
-  fallback: CallAssistResult,
-): CallAssistResult {
+export function parseCallAssistResponse(rawText: string): CallAssistResult {
   const trimmed = (rawText || '').trim();
-  if (!trimmed) return fallback;
+  if (!trimmed) return makeErrorResult('Không nhận được dữ liệu phản hồi từ AI.');
 
   const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
   const candidate = fenceMatch ? fenceMatch[1].trim() : trimmed;
@@ -134,6 +147,8 @@ export function parseCallAssistResponse(
       translation?: unknown;
       vi?: unknown;
       suggestions?: unknown;
+      vocabToUse?: unknown;
+      wordUpgrade?: unknown;
     };
 
     const rawVi =
@@ -144,49 +159,120 @@ export function parseCallAssistResponse(
           : typeof parsed.vi === 'string'
             ? parsed.vi
             : '';
-    const viTranslation = rawVi.trim().replace(/^["']|["']$/g, '') || fallback.viTranslation;
+    const viTranslation = sanitizeAiText(rawVi).replace(/^["']|["']$/g, '').trim();
 
-    const parsedSuggestions: CallAssistSuggestion[] = [];
+    const suggestions: CallAssistSuggestion[] = [];
     if (Array.isArray(parsed.suggestions)) {
       for (const item of parsed.suggestions) {
         if (!item || typeof item !== 'object') continue;
-        const obj = item as { en?: unknown; vi?: unknown };
-        const en = typeof obj.en === 'string' ? obj.en.trim() : '';
+        const obj = item as { en?: unknown; vi?: unknown; starter?: unknown };
+        const en = typeof obj.en === 'string' ? sanitizeAiText(obj.en) : '';
         const vi = typeof obj.vi === 'string' ? obj.vi.trim() : '';
+        const starter =
+          typeof obj.starter === 'string' && obj.starter.trim()
+            ? obj.starter.trim()
+            : en.split(/\s+/).slice(0, 3).join(' ');
         if (en.length >= 2) {
-          parsedSuggestions.push({
-            en,
-            vi: vi || 'Gợi ý trả lời tự nhiên bằng tiếng Anh.',
+          suggestions.push({ en, vi, starter });
+        }
+        if (suggestions.length >= 2) break;
+      }
+    }
+
+    const vocabToUse: CallAssistVocabItem[] = [];
+    if (Array.isArray(parsed.vocabToUse)) {
+      for (const item of parsed.vocabToUse) {
+        if (!item || typeof item !== 'object') continue;
+        const obj = item as {
+          word?: unknown;
+          phonetic?: unknown;
+          viMeaning?: unknown;
+          level?: unknown;
+          example?: unknown;
+        };
+        const word = typeof obj.word === 'string' ? obj.word.trim() : '';
+        const phonetic = typeof obj.phonetic === 'string' ? obj.phonetic.trim() : '';
+        const viMeaning = typeof obj.viMeaning === 'string' ? obj.viMeaning.trim() : '';
+        const example = typeof obj.example === 'string' ? obj.example.trim() : undefined;
+        if (word && viMeaning) {
+          vocabToUse.push({
+            word,
+            phonetic,
+            viMeaning,
+            level: normalizeCefrBadge(obj.level),
+            ...(example ? { example } : {}),
           });
         }
-        if (parsedSuggestions.length >= 3) break;
+        if (vocabToUse.length >= 3) break;
       }
+    }
+
+    let wordUpgrade: CallAssistWordUpgrade | null = null;
+    if (parsed.wordUpgrade && typeof parsed.wordUpgrade === 'object') {
+      const wu = parsed.wordUpgrade as {
+        original?: unknown;
+        better?: unknown;
+        viExplain?: unknown;
+      };
+      const original = typeof wu.original === 'string' ? wu.original.trim() : '';
+      const better = typeof wu.better === 'string' ? wu.better.trim() : '';
+      const viExplain = typeof wu.viExplain === 'string' ? wu.viExplain.trim() : '';
+      if (original && better && original.toLowerCase() !== better.toLowerCase()) {
+        wordUpgrade = { original, better, viExplain };
+      }
+    }
+
+    if (!viTranslation && suggestions.length === 0) {
+      return makeErrorResult('Phản hồi từ AI không có nội dung dịch hoặc gợi ý hợp lệ.');
     }
 
     return {
       viTranslation,
-      suggestions: parsedSuggestions.length >= 2 ? parsedSuggestions : fallback.suggestions,
+      suggestions,
+      vocabToUse,
+      wordUpgrade,
       source: 'api',
     };
   } catch {
-    return fallback;
+    return makeErrorResult('Không thể đọc dữ liệu JSON dịch & gợi ý.');
   }
 }
 
 function buildAssistPrompt(
-  aiText: string,
+  aiMessage: string,
+  userLastMessage: string,
   role: CoachRole,
   supportLevel: SupportLevel,
   interests: string[],
 ): string {
-  const interestHint = interests.length > 0 ? ` Learner interests: ${interests.slice(0, 3).join(', ')}.` : '';
+  const interestHint =
+    interests.length > 0 ? ` Learner interests: ${interests.slice(0, 3).join(', ')}.` : '';
+  const userTurnLine = userLastMessage
+    ? `Learner's previous utterance: "${userLastMessage}"`
+    : 'Learner has not spoken yet (opening turn).';
+
   return [
-    'You are an ultra-fast Vietnamese sidecar assistant for an English speaking call.',
-    `Coach role: ${role}. Target level: ${levelGuidance(supportLevel)}${interestHint}`,
-    `Coach just said in English: "${aiText.trim()}"`,
-    'Return ONLY valid compact JSON with this exact schema:',
-    '{"viTranslation":"Natural Vietnamese translation of what the coach just said (1-2 concise sentences)","suggestions":[{"en":"Direct, natural English reply answering the coach","vi":"Natural Vietnamese meaning of this reply"}]}',
-    'Provide exactly 3 diverse, realistic reply suggestions directly answering the coach.',
+    'You are an ultra-fast Vietnamese sidecar assistant for a live English speaking call.',
+    `Coach role: ${role}. Learner CEFR level: ${levelLabel(supportLevel)} (${levelGuidance(supportLevel)})${interestHint}`,
+    userTurnLine,
+    `AI Coach just said (aiMessage): "${aiMessage}"`,
+    'Return ONLY valid compact JSON with this EXACT 4-field schema:',
+    '{',
+    '  "viTranslation": "Natural, accurate Vietnamese translation of aiMessage (100% faithful, concise)",',
+    '  "suggestions": [',
+    '    {"en": "Direct, practical English reply answering aiMessage (MAX 18 words)", "vi": "Natural Vietnamese meaning", "starter": "First 2-4 words"},',
+    '    {"en": "Second distinct, natural English reply answering aiMessage (MAX 18 words)", "vi": "Natural Vietnamese meaning", "starter": "First 2-4 words"}',
+    '  ],',
+    '  "vocabToUse": [',
+    '    {"word": "useful word/phrase for answering aiMessage", "phonetic": "/IPA/", "viMeaning": "short Vietnamese meaning", "level": "B1", "example": "Short example sentence"}',
+    '  ],',
+    '  "wordUpgrade": null or {"original": "exact wrong or too-basic phrase from learner previous utterance", "better": "more natural/accurate phrasing", "viExplain": "1 concise Vietnamese explanation"}',
+    '}',
+    'Rules:',
+    '- Strictly 2 suggestions, each <= 18 words, directly answering aiMessage and continuing the learner story.',
+    '- Provide 2-3 high-value vocabToUse items relevant to answering aiMessage.',
+    '- Only populate wordUpgrade if learner previous utterance actually has a clear word choice error (e.g., "repair for my exam" -> "prepare for my exam") or overly basic phrasing; otherwise set wordUpgrade to null.',
+    '- Output pure JSON only, no markdown fences or extra commentary.',
   ].join('\n');
 }
 
@@ -202,143 +288,321 @@ function pickGeminiAssistModels(provider: Provider): string[] {
   return list;
 }
 
+async function callGeminiAssist(
+  provider: Provider,
+  apiKey: string,
+  prompt: string,
+  signal: AbortSignal,
+): Promise<{ text: string; status: number; error?: string }> {
+  const models = pickGeminiAssistModels(provider);
+  const rawBase = normalizeBaseUrl(provider.baseUrl);
+  const base =
+    /generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com/i.test(rawBase)
+      ? rawBase
+      : 'https://generativelanguage.googleapis.com';
+
+  const payload = JSON.stringify({
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 480,
+      responseMimeType: 'application/json',
+    },
+  });
+
+  let lastStatus = 500;
+  let lastError = 'Không kết nối được Gemini.';
+
+  for (const model of models) {
+    if (signal.aborted) return { text: '', status: 0, error: 'Đã hủy yêu cầu.' };
+    const url = /aiplatform\.googleapis\.com/i.test(base)
+      ? `${base}/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
+      : `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      signal,
+    });
+
+    lastStatus = res.status;
+    if (res.status === 429) {
+      return { text: '', status: 429, error: 'API tạm giới hạn lượt (429).' };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { text: '', status: res.status, error: 'API Key chưa hợp lệ hoặc hết quyền.' };
+    }
+    if (!res.ok) {
+      lastError = `Lỗi máy chủ (${res.status}).`;
+      continue;
+    }
+
+    const json = await res.json();
+    const text =
+      json?.candidates?.[0]?.content?.parts
+        ?.filter((p: { thought?: boolean }) => p.thought !== true)
+        ?.map((p: { text?: string }) => p.text || '')
+        .join('') || '';
+    if (text.trim()) {
+      return { text, status: 200 };
+    }
+  }
+
+  return { text: '', status: lastStatus, error: lastError };
+}
+
+async function callOpenAICompatibleAssist(
+  provider: Provider,
+  apiKey: string,
+  prompt: string,
+  signal: AbortSignal,
+): Promise<{ text: string; status: number; error?: string }> {
+  const base = normalizeBaseUrl(provider.baseUrl || 'https://api.openai.com/v1');
+  const isGroq = /groq\.com/i.test(base);
+  const model =
+    provider.reportModel ||
+    provider.model ||
+    (isGroq ? 'llama-3.1-8b-instant' : 'gpt-4o-mini');
+
+  const res = await fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      max_tokens: 480,
+      response_format: { type: 'json_object' },
+      messages: [{ role: 'user', content: prompt }],
+    }),
+    signal,
+  });
+
+  if (res.status === 429) {
+    return { text: '', status: 429, error: 'API tạm giới hạn lượt (429).' };
+  }
+  if (!res.ok) {
+    return { text: '', status: res.status, error: `Không tải được dịch & gợi ý (${res.status}).` };
+  }
+  const json = await res.json();
+  const text = json?.choices?.[0]?.message?.content || '';
+  return { text, status: 200 };
+}
+
+function getProviderKey(provider: Provider | null | undefined): string {
+  if (!provider || !provider.keys || provider.keys.length === 0) return '';
+  const idx = Math.min(Math.max(provider.keyIndex || 0, 0), provider.keys.length - 1);
+  return cleanApiKey(provider.keys[idx] || provider.keys[0]);
+}
+
 /**
- * Fetches both Vietnamese translation and 2-3 contextual bilingual reply suggestions
- * in a single fast JSON request, without blocking live voice audio.
+ * Fetches contextual Vietnamese translation, 2 concise replies (<=18 words),
+ * 2-3 target vocab items, and optional wordUpgrade in a single JSON request.
+ * Tries Gemini Flash models first, then falls back to Groq/OpenAI-compatible providers if configured.
+ * NEVER returns hardcoded off-topic fallback sentences on failure.
  */
 export async function fetchCallAssist(
   options: FetchCallAssistOptions,
 ): Promise<CallAssistResult> {
-  const cleanText = (options.aiText || '').trim();
-  const fallback = buildFallbackCallAssist(
-    cleanText,
-    options.role,
-    options.supportLevel,
-    options.interests || [],
-  );
+  const cleanAi = sanitizeAiText(options.aiMessage || '');
+  const cleanUser = (options.userLastMessage || '').trim();
 
-  if (!cleanText || cleanText.length < 3) {
-    return fallback;
+  if (cleanAi.length < 5) {
+    return makeErrorResult('Câu thoại quá ngắn để dịch và gợi ý.');
   }
 
-  const key = cacheKey(cleanText, options.role, options.supportLevel);
+  const key = cacheKey(cleanAi, cleanUser, options.role, options.supportLevel);
   const cached = assistCache.get(key);
   if (cached) {
     return { ...cached, source: 'cache' };
   }
 
-  const provider = options.provider;
-  if (!provider || !provider.keys || provider.keys.length === 0) {
-    return fallback;
+  // Build ordered list of candidate providers (primary + Groq/OpenAI fallbacks)
+  const candidates: Provider[] = [];
+  if (options.provider && getProviderKey(options.provider)) {
+    candidates.push(options.provider);
+  }
+  for (const fp of options.fallbackProviders || []) {
+    if (!fp || !getProviderKey(fp)) continue;
+    if (!candidates.some((c) => c.id === fp.id)) {
+      candidates.push(fp);
+    }
   }
 
-  const apiKey = cleanApiKey(
-    provider.keys[Math.min(Math.max(provider.keyIndex || 0, 0), provider.keys.length - 1)] ||
-      provider.keys[0],
-  );
-  if (!apiKey) {
-    return fallback;
+  if (candidates.length === 0) {
+    return makeErrorResult('Chưa có API Key để dịch và tạo gợi ý.');
   }
 
   const prompt = buildAssistPrompt(
-    cleanText,
+    cleanAi,
+    cleanUser,
     options.role,
     options.supportLevel,
     options.interests || [],
   );
 
-  const timeoutMs = Math.max(1500, Math.min(8000, options.timeoutMs ?? 4500));
+  const timeoutMs = Math.max(2000, Math.min(10000, options.timeoutMs ?? 6000));
   const ctrl = new AbortController();
   const onExternalAbort = () => ctrl.abort();
   if (options.signal) {
-    if (options.signal.aborted) return fallback;
+    if (options.signal.aborted) return makeErrorResult('Đã hủy yêu cầu.');
     options.signal.addEventListener('abort', onExternalAbort, { once: true });
   }
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
 
   try {
-    if (provider.kind === 'gemini-live' || isGoogleApiKey(apiKey)) {
-      const models = pickGeminiAssistModels(provider);
-      const rawBase = normalizeBaseUrl(provider.baseUrl);
-      const base =
-        /generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com/i.test(rawBase)
-          ? rawBase
-          : 'https://generativelanguage.googleapis.com';
+    let lastError = 'Không thể tải dịch & gợi ý. Kiểm tra kết nối mạng.';
 
-      const payload = JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.25,
-          maxOutputTokens: 320,
-          responseMimeType: 'application/json',
-        },
-      });
+    for (const provider of candidates) {
+      if (ctrl.signal.aborted) break;
+      const apiKey = getProviderKey(provider);
+      if (!apiKey) continue;
 
-      for (const model of models) {
-        if (ctrl.signal.aborted) return fallback;
-        const url = /aiplatform\.googleapis\.com/i.test(base)
-          ? `${base}/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
-          : `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const isGemini = provider.kind === 'gemini-live' || isGoogleApiKey(apiKey);
+      const response = isGemini
+        ? await callGeminiAssist(provider, apiKey, prompt, ctrl.signal)
+        : await callOpenAICompatibleAssist(provider, apiKey, prompt, ctrl.signal);
 
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: payload,
-          signal: ctrl.signal,
-        });
-
-        if (res.status === 429 || res.status === 401 || res.status === 403) {
-          return fallback;
-        }
-        if (!res.ok) continue;
-
-        const json = await res.json();
-        const text =
-          json?.candidates?.[0]?.content?.parts
-            ?.map((p: { text?: string }) => p.text || '')
-            .join('') || '';
-        const parsed = parseCallAssistResponse(text, fallback);
+      if (response.text) {
+        const parsed = parseCallAssistResponse(response.text);
         if (parsed.source === 'api') {
           setAssistCache(key, parsed);
+          return parsed;
         }
-        return parsed;
+        lastError = parsed.error || lastError;
+      } else if (response.error) {
+        lastError = response.error;
       }
-      return fallback;
     }
 
-    // OpenAI-compatible provider (Groq, OpenRouter, OpenAI, etc.)
-    const base = normalizeBaseUrl(provider.baseUrl || 'https://api.openai.com/v1');
-    const model = provider.reportModel || provider.model || 'gpt-4o-mini';
-    const res = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.25,
-        max_tokens: 320,
-        response_format: { type: 'json_object' },
-        messages: [{ role: 'user', content: prompt }],
-      }),
-      signal: ctrl.signal,
-    });
-
-    if (!res.ok) return fallback;
-    const json = await res.json();
-    const text = json?.choices?.[0]?.message?.content || '';
-    const parsed = parseCallAssistResponse(text, fallback);
-    if (parsed.source === 'api') {
-      setAssistCache(key, parsed);
-    }
-    return parsed;
-  } catch {
-    return fallback;
+    return makeErrorResult(lastError);
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return makeErrorResult(
+      isAbort ? 'Quá thời gian phản hồi, hãy bấm thử lại.' : 'Mất kết nối mạng khi tải dịch & gợi ý.',
+    );
   } finally {
     clearTimeout(timer);
     if (options.signal) {
       options.signal.removeEventListener('abort', onExternalAbort);
     }
+  }
+}
+
+/**
+ * Tap-to-Define contextual word lookup: returns IPA phonetic + Vietnamese meaning
+ * in the exact context of the spoken sentence.
+ */
+export async function lookupWordInContext(options: {
+  word: string;
+  sentence: string;
+  provider?: Provider | null;
+  fallbackProviders?: Provider[];
+  signal?: AbortSignal;
+}): Promise<WordLookupResult> {
+  const cleanWord = options.word.replace(/^[^a-zA-Z]+|[^a-zA-Z'-]+$/g, '').trim();
+  const cleanSentence = sanitizeAiText(options.sentence || '').slice(0, 260);
+  if (!cleanWord) {
+    return { word: '', phonetic: '', viMeaning: '', source: 'error', error: 'Từ không hợp lệ.' };
+  }
+
+  const key = `${cleanWord.toLowerCase()}|${cleanSentence.toLowerCase().slice(0, 100)}`;
+  const cached = wordLookupCache.get(key);
+  if (cached) return { ...cached, source: 'cache' };
+
+  const candidates: Provider[] = [];
+  if (options.provider && getProviderKey(options.provider)) candidates.push(options.provider);
+  for (const fp of options.fallbackProviders || []) {
+    if (fp && getProviderKey(fp) && !candidates.some((c) => c.id === fp.id)) {
+      candidates.push(fp);
+    }
+  }
+
+  if (candidates.length === 0) {
+    return {
+      word: cleanWord,
+      phonetic: '',
+      viMeaning: '',
+      source: 'error',
+      error: 'Cần gắn API Key để tra nghĩa theo ngữ cảnh.',
+    };
+  }
+
+  const prompt = [
+    `Define the English word "${cleanWord}" specifically as used in this sentence: "${cleanSentence}"`,
+    'Return ONLY compact JSON: {"word":"base or exact word","phonetic":"/IPA/","viMeaning":"natural concise Vietnamese meaning in this context","level":"B1","example":"short natural example sentence"}',
+  ].join('\n');
+
+  const ctrl = new AbortController();
+  const onExternalAbort = () => ctrl.abort();
+  if (options.signal) {
+    if (options.signal.aborted) {
+      return { word: cleanWord, phonetic: '', viMeaning: '', source: 'error', error: 'Đã hủy.' };
+    }
+    options.signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+
+  try {
+    for (const provider of candidates) {
+      if (ctrl.signal.aborted) break;
+      const apiKey = getProviderKey(provider);
+      if (!apiKey) continue;
+      const isGemini = provider.kind === 'gemini-live' || isGoogleApiKey(apiKey);
+      const res = isGemini
+        ? await callGeminiAssist(provider, apiKey, prompt, ctrl.signal)
+        : await callOpenAICompatibleAssist(provider, apiKey, prompt, ctrl.signal);
+
+      if (res.text) {
+        try {
+          const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(res.text);
+          const body = fence ? fence[1].trim() : res.text.trim();
+          const s = body.indexOf('{');
+          const e = body.lastIndexOf('}');
+          const parsed = JSON.parse(s !== -1 && e > s ? body.slice(s, e + 1) : body) as {
+            word?: string;
+            phonetic?: string;
+            viMeaning?: string;
+            level?: string;
+            example?: string;
+          };
+          if (parsed.viMeaning && parsed.viMeaning.trim()) {
+            const result: WordLookupResult = {
+              word: parsed.word?.trim() || cleanWord,
+              phonetic: parsed.phonetic?.trim() || '',
+              viMeaning: parsed.viMeaning.trim(),
+              level: parsed.level?.trim() || 'B1',
+              example: parsed.example?.trim(),
+              source: 'api',
+            };
+            wordLookupCache.set(key, result);
+            return result;
+          }
+        } catch {
+          // try next provider
+        }
+      }
+    }
+    return {
+      word: cleanWord,
+      phonetic: '',
+      viMeaning: '',
+      source: 'error',
+      error: 'Không tra được nghĩa lúc này.',
+    };
+  } catch {
+    return {
+      word: cleanWord,
+      phonetic: '',
+      viMeaning: '',
+      source: 'error',
+      error: 'Lỗi mạng khi tra từ.',
+    };
+  } finally {
+    clearTimeout(timer);
+    if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
   }
 }

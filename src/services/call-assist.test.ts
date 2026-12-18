@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
-  buildFallbackCallAssist,
   clearCallAssistCache,
   fetchCallAssist,
   getCallAssistCacheSize,
@@ -13,9 +12,19 @@ const GEMINI_PROVIDER: Provider = {
   name: 'Google Gemini',
   kind: 'gemini-live',
   baseUrl: 'https://generativelanguage.googleapis.com',
-  model: 'gemini-2.5-flash-native-audio-preview-12-2025',
-  reportModel: 'gemini-2.5-flash-lite',
+  model: 'gemini-2.5-flash-native-audio-latest',
+  reportModel: 'gemini-2.5-flash',
   keys: ['AIzaSyFakeTestKey12345678901234567890'],
+  keyIndex: 0,
+};
+
+const GROQ_PROVIDER: Provider = {
+  id: 'groq',
+  name: 'Groq',
+  kind: 'openai-chat',
+  baseUrl: 'https://api.groq.com/openai/v1',
+  model: 'llama-3.1-8b-instant',
+  keys: ['gsk_FakeGroqKey1234567890'],
   keyIndex: 0,
 };
 
@@ -26,36 +35,45 @@ describe('call-assist sidecar service', () => {
     clearCallAssistCache();
   });
 
-  it('parses valid JSON (including fenced markdown JSON) into viTranslation and 2-3 suggestions', () => {
-    const fallback = buildFallbackCallAssist('What do you do on weekends?', 'friendly_chat', 'basic');
+  it('parses valid 4-field JSON (viTranslation, 2 suggestions, vocabToUse, wordUpgrade)', () => {
     const raw = `\`\`\`json
     {
-      "viTranslation": "Cuối tuần bạn thường làm gì?",
+      "viTranslation": "Bạn đang ôn thi môn gì thế?",
       "suggestions": [
-        { "en": "I usually relax and watch movies at home.", "vi": "Mình thường thư giãn và xem phim ở nhà." },
-        { "en": "I like going out for coffee with my friends.", "vi": "Mình thích đi uống cà phê với bạn bè." },
-        { "en": "I spend time playing sports in the park.", "vi": "Mình dành thời gian chơi thể thao ở công viên." }
-      ]
+        { "en": "I'm preparing for my university entrance exam.", "vi": "Mình đang ôn thi đại học.", "starter": "I'm preparing for..." },
+        { "en": "I'm focusing on math and English this week.", "vi": "Tuần này mình tập trung vào Toán và Tiếng Anh.", "starter": "I'm focusing on..." }
+      ],
+      "vocabToUse": [
+        { "word": "prepare for", "phonetic": "/prɪˈpeər fɔːr/", "viMeaning": "chuẩn bị cho", "level": "B1" },
+        { "word": "overwhelmed", "phonetic": "/ˌəʊ.vəˈwelmd/", "viMeaning": "quá tải, áp lực", "level": "B2" }
+      ],
+      "wordUpgrade": {
+        "original": "repair for my exam",
+        "better": "prepare for my exam",
+        "viExplain": "Dùng 'prepare for' nghĩa là chuẩn bị cho kỳ thi, còn 'repair' là sửa chữa."
+      }
     }
     \`\`\``;
 
-    const parsed = parseCallAssistResponse(raw, fallback);
+    const parsed = parseCallAssistResponse(raw);
     expect(parsed.source).toBe('api');
-    expect(parsed.viTranslation).toBe('Cuối tuần bạn thường làm gì?');
-    expect(parsed.suggestions).toHaveLength(3);
-    expect(parsed.suggestions[0].en).toContain('relax');
-    expect(parsed.suggestions[0].vi).toContain('thư giãn');
+    expect(parsed.viTranslation).toBe('Bạn đang ôn thi môn gì thế?');
+    expect(parsed.suggestions).toHaveLength(2);
+    expect(parsed.suggestions[0].starter).toBe("I'm preparing for...");
+    expect(parsed.vocabToUse).toHaveLength(2);
+    expect(parsed.vocabToUse[0].word).toBe('prepare for');
+    expect(parsed.wordUpgrade?.better).toBe('prepare for my exam');
   });
 
-  it('falls back safely when JSON is malformed or empty', () => {
-    const fallback = buildFallbackCallAssist('How are you today?', 'friendly_chat', 'basic');
-    const parsed = parseCallAssistResponse('not valid json at all', fallback);
-    expect(parsed.source).toBe('fallback');
-    expect(parsed.viTranslation).toBe(fallback.viTranslation);
-    expect(parsed.suggestions.length).toBeGreaterThanOrEqual(2);
+  it('returns honest error state (and ZERO hardcoded off-topic suggestions) on malformed JSON', () => {
+    const parsed = parseCallAssistResponse('not valid json at all');
+    expect(parsed.source).toBe('error');
+    expect(parsed.suggestions).toEqual([]);
+    expect(parsed.viTranslation).toBe('');
+    expect(parsed.error).toBeTruthy();
   });
 
-  it('fetches both translation and suggestions in 1 Flash JSON call and caches repeated requests', async () => {
+  it('fetches contextual assist in 1 JSON call and caches identical turns', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -66,17 +84,28 @@ describe('call-assist sidecar service', () => {
               parts: [
                 {
                   text: JSON.stringify({
-                    viTranslation: 'Hãy kể về một thử thách lớn bạn từng vượt qua trong công việc.',
+                    viTranslation: 'Bạn cảm thấy thế nào trước kỳ thi sắp tới?',
                     suggestions: [
                       {
-                        en: 'We had a tight deadline, so I prioritized key tasks with the team.',
-                        vi: 'Nhóm mình gặp hạn chót gấp nên mình đã ưu tiên các đầu việc chính.',
+                        en: 'I feel a bit anxious, so I review my notes daily.',
+                        vi: 'Mình hơi lo nên ôn lại ghi chú mỗi ngày.',
+                        starter: 'I feel a bit anxious...',
                       },
                       {
-                        en: 'A client changed requirements late, and I organized a quick plan.',
-                        vi: 'Khách hàng đổi yêu cầu phút chót và mình đã lập kế hoạch xử lý nhanh.',
+                        en: 'I am excited to finish it and finally relax.',
+                        vi: 'Mình háo hức thi xong để được nghỉ ngơi.',
+                        starter: 'I am excited to...',
                       },
                     ],
+                    vocabToUse: [
+                      {
+                        word: 'anxious',
+                        phonetic: '/ˈæŋk.ʃəs/',
+                        viMeaning: 'lo lắng, hồi hộp',
+                        level: 'B2',
+                      },
+                    ],
+                    wordUpgrade: null,
                   }),
                 },
               ],
@@ -88,22 +117,24 @@ describe('call-assist sidecar service', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const first = await fetchCallAssist({
-      aiText: 'Tell me about a big challenge you overcame at work.',
-      role: 'job_interview',
+      aiMessage: 'How are you feeling about your upcoming exam?',
+      userLastMessage: 'I am studying hard this week.',
+      role: 'friendly_chat',
       supportLevel: 'intermediate',
       provider: GEMINI_PROVIDER,
     });
 
     expect(first.source).toBe('api');
-    expect(first.viTranslation).toContain('thử thách');
+    expect(first.viTranslation).toContain('kỳ thi');
     expect(first.suggestions).toHaveLength(2);
+    expect(first.vocabToUse[0].word).toBe('anxious');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(getCallAssistCacheSize()).toBe(1);
 
-    // Second call with identical text hits cache with 0 network requests
     const second = await fetchCallAssist({
-      aiText: 'Tell me about a big challenge you overcame at work.',
-      role: 'job_interview',
+      aiMessage: 'How are you feeling about your upcoming exam?',
+      userLastMessage: 'I am studying hard this week.',
+      role: 'friendly_chat',
       supportLevel: 'intermediate',
       provider: GEMINI_PROVIDER,
     });
@@ -111,7 +142,58 @@ describe('call-assist sidecar service', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back cleanly on HTTP 429 or missing API key without throwing', async () => {
+  it('falls back to Groq when Gemini returns 429, and never returns fake hardcoded hobbies suggestions', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        json: async () => ({ error: { message: 'Quota exceeded' } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  viTranslation: 'Bạn ôn thi theo lịch trình nào?',
+                  suggestions: [
+                    {
+                      en: 'I study two hours every evening after dinner.',
+                      vi: 'Mình học 2 tiếng mỗi tối sau bữa ăn.',
+                      starter: 'I study two hours...',
+                    },
+                    {
+                      en: 'I focus on practice tests on weekends.',
+                      vi: 'Cuối tuần mình tập trung làm đề thi thử.',
+                      starter: 'I focus on...',
+                    },
+                  ],
+                  vocabToUse: [],
+                  wordUpgrade: null,
+                }),
+              },
+            },
+          ],
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await fetchCallAssist({
+      aiMessage: 'What study schedule are you following for your exam?',
+      role: 'friendly_chat',
+      supportLevel: 'basic',
+      provider: GEMINI_PROVIDER,
+      fallbackProviders: [GROQ_PROVIDER],
+    });
+    expect(res.source).toBe('api');
+    expect(res.viTranslation).toContain('lịch trình');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns honest error with empty suggestions on 429 or missing API key (NO hardcoded fallback)', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
       status: 429,
@@ -120,22 +202,24 @@ describe('call-assist sidecar service', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const res429 = await fetchCallAssist({
-      aiText: 'Can you give an example?',
-      role: 'workplace_comm',
+      aiMessage: 'Can you tell me about your exam preparation?',
+      role: 'friendly_chat',
       supportLevel: 'basic',
       provider: GEMINI_PROVIDER,
     });
-    expect(res429.source).toBe('fallback');
-    expect(res429.viTranslation).toContain('ví dụ');
-    expect(res429.suggestions.length).toBeGreaterThanOrEqual(2);
+    expect(res429.source).toBe('error');
+    expect(res429.suggestions).toHaveLength(0);
+    expect(res429.viTranslation).toBe('');
+    expect(res429.error).toContain('429');
 
     const resNoProvider = await fetchCallAssist({
-      aiText: 'Tell me about yourself.',
+      aiMessage: 'Tell me about yourself.',
       role: 'job_interview',
       supportLevel: 'basic',
       provider: null,
     });
-    expect(resNoProvider.source).toBe('fallback');
-    expect(resNoProvider.viTranslation).toContain('giới thiệu');
+    expect(resNoProvider.source).toBe('error');
+    expect(resNoProvider.suggestions).toHaveLength(0);
+    expect(resNoProvider.viTranslation).toBe('');
   });
 });

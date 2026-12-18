@@ -51,6 +51,7 @@ interface Props {
   onOpenPlacement: () => void;
   onToggleTheme: (mode: ThemeMode) => void;
   onDeleteVocabCard: (id: string) => void;
+  onPracticeSavedVocab?: () => void;
   onExportBackup: (includeApiKeys: boolean) => void;
   onImportBackup: (rawJson: string) => { ok: boolean; message: string };
   onWipeAllData: () => void;
@@ -90,6 +91,7 @@ export const MoreSettingsTab: React.FC<Props> = ({
   onOpenPlacement,
   onToggleTheme,
   onDeleteVocabCard,
+  onPracticeSavedVocab,
   onExportBackup,
   onImportBackup,
   onWipeAllData,
@@ -719,14 +721,28 @@ export const MoreSettingsTab: React.FC<Props> = ({
             </div>
 
             {vocabCards.length > 0 && (
-              <button
-                type="button"
-                onClick={handleDownloadAnki}
-                className="w-full min-h-[44px] rounded-2xl bg-brand text-white text-xs font-extrabold flex items-center justify-center gap-2"
-              >
-                <Download className="w-4 h-4" />
-                <span>Xuất file Anki (.csv)</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                {onPracticeSavedVocab && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenSheet(null);
+                      onPracticeSavedVocab();
+                    }}
+                    className="min-h-[44px] rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 px-3"
+                  >
+                    <span>▶ Luyện nói ôn từ</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDownloadAnki}
+                  className={`${onPracticeSavedVocab ? '' : 'col-span-2'} min-h-[44px] rounded-2xl bg-brand text-white text-xs font-extrabold flex items-center justify-center gap-1.5 px-3`}
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Xuất Anki (.csv)</span>
+                </button>
+              </div>
             )}
 
             {vocabCards.length === 0 ? (
@@ -741,11 +757,15 @@ export const MoreSettingsTab: React.FC<Props> = ({
                     className="p-3.5 rounded-2xl bg-cardMuted/60 border border-line flex items-start justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <p className="text-sm font-extrabold text-ink">{card.word}</p>
+                        {card.phonetic && (
+                          <span className="text-[11px] font-semibold text-brand">{card.phonetic}</span>
+                        )}
                         <button
                           type="button"
                           onClick={() => speakText(card.word, 0.9)}
+                          aria-label={`Nghe phát âm ${card.word}`}
                           className="text-brand"
                         >
                           <Volume2 className="w-3.5 h-3.5" />

@@ -11,6 +11,7 @@ import {
 import { t } from '../i18n/store';
 import { ProviderError, asProviderError, classifyCloseCode, classifyHttpStatus } from './errors';
 import { cleanApiKey, isGoogleApiKey } from './providers';
+import { isThoughtPart, sanitizeAiText } from '../utils/transcript-sanitizer';
 
 const MAX_SETUP_STAGE = 3; // 0: full … 3: bare (model + system prompt only)
 const MAX_MODEL_HOPS = 5;
@@ -84,6 +85,7 @@ export class GeminiLiveClient implements VoiceClient {
   private notices: string[] = [];
   private disposed = false;
   private messageQueue: Promise<void> = Promise.resolve();
+  private hasOutputTranscriptionInTurn = false;
 
   constructor(
     callbacks: VoiceClientCallbacks,
@@ -375,8 +377,16 @@ export class GeminiLiveClient implements VoiceClient {
     };
 
     if (this.stage <= 2) {
+      const supportsThinkingBudget = this.stage === 0 && /gemini-(2\.5|3)/i.test(this.effectiveModel);
       setup.generationConfig = {
         responseModalities: ['AUDIO'],
+        ...(supportsThinkingBudget
+          ? {
+              thinkingConfig: {
+                thinkingBudget: 0,
+              },
+            }
+          : {}),
         ...(this.stage <= 1 && this.voice
           ? {
               speechConfig: {
@@ -447,6 +457,7 @@ export class GeminiLiveClient implements VoiceClient {
     const trimmed = text.trim();
     if (!trimmed || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this.setupDone) return;
 
+    this.hasOutputTranscriptionInTurn = false;
     this.callbacks.onInterrupted();
     this.callbacks.onTranscript('user', trimmed, true);
 
@@ -523,13 +534,33 @@ export class GeminiLiveClient implements VoiceClient {
         return;
       }
 
+      const outputT = msg.serverContent?.outputTranscription;
+      if (outputT?.text) {
+        this.hasOutputTranscriptionInTurn = true;
+        const cleaned = sanitizeAiText(outputT.text);
+        if (cleaned || outputT.finished) {
+          this.callbacks.onTranscript('model', outputT.text, !!outputT.finished);
+        }
+      }
+
       if (msg.serverContent?.modelTurn?.parts) {
         for (const part of msg.serverContent.modelTurn.parts) {
           if (part.inlineData?.data) {
             this.callbacks.onAudioData(part.inlineData.data);
           }
-          if (part.text && !msg.serverContent?.outputTranscription?.text) {
-            this.callbacks.onTranscript('model', part.text, !!msg.serverContent?.turnComplete);
+          // NEVER render internal thought parts (part.thought === true or meta-reasoning text).
+          // Prefer serverContent.outputTranscription as the primary caption source;
+          // only fall back to non-thought modelTurn.parts when outputTranscription is absent.
+          if (
+            part.text &&
+            !this.hasOutputTranscriptionInTurn &&
+            !outputT?.text &&
+            !isThoughtPart(part)
+          ) {
+            const cleaned = sanitizeAiText(part.text);
+            if (cleaned) {
+              this.callbacks.onTranscript('model', part.text, !!msg.serverContent?.turnComplete);
+            }
           }
         }
       }
@@ -539,12 +570,13 @@ export class GeminiLiveClient implements VoiceClient {
         this.callbacks.onTranscript('user', inputT.text, !!inputT.finished);
       }
 
-      const outputT = msg.serverContent?.outputTranscription;
-      if (outputT?.text) {
-        this.callbacks.onTranscript('model', outputT.text, !!outputT.finished);
+      if (msg.serverContent?.turnComplete) {
+        this.hasOutputTranscriptionInTurn = false;
+        this.callbacks.onTranscript('model', '', true);
       }
 
       if (msg.serverContent?.interrupted) {
+        this.hasOutputTranscriptionInTurn = false;
         this.callbacks.onInterrupted();
       }
 

@@ -11,6 +11,7 @@ import { normalizeBaseUrl, cleanApiKey, isGoogleApiKey } from './providers';
 import { t } from '../i18n/store';
 import { ProviderError, asProviderError, classifyHttpStatus } from './errors';
 import { getPreferredEnglishVoice } from '../utils/audio-unlock';
+import { isThoughtPart, sanitizeAiText } from '../utils/transcript-sanitizer';
 
 interface ChatToolCall {
   id: string;
@@ -473,10 +474,12 @@ export class BrowserChatVoiceClient implements VoiceClient {
 
         if (res.ok) {
           const data = await res.json();
-          const replyText =
+          const replyText = sanitizeAiText(
             data?.candidates?.[0]?.content?.parts
+              ?.filter((p: { thought?: boolean; text?: string }) => !isThoughtPart(p))
               ?.map((p: { text?: string }) => p.text || '')
-              .join('') || '';
+              .join('') || '',
+          );
           if (replyText) {
             this.effectiveModel = model;
             return { choices: [{ message: { role: 'assistant', content: replyText } }] };
@@ -663,7 +666,7 @@ export class BrowserChatVoiceClient implements VoiceClient {
       }
 
       const rawText = String(message.content ?? '').trim();
-      const cleanText = this.extractInlineCoachingTags(rawText);
+      const cleanText = sanitizeAiText(this.extractInlineCoachingTags(rawText));
       this.messages.push({ role: 'assistant', content: cleanText || rawText });
       if (cleanText) {
         this.callbacks.onTranscript('model', cleanText, true);

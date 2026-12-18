@@ -1,20 +1,43 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGeminiLive, VOCAB_STORAGE_KEY, HISTORY_STORAGE_KEY } from './hooks/useGeminiLive';
-import { VisualizerOrb } from './components/VisualizerOrb';
-import { LiveFeedbackPanel } from './components/LiveFeedbackPanel';
-import { VocabCardList } from './components/VocabCardList';
-import { TranscriptPanel } from './components/TranscriptPanel';
+import { BottomNav } from './components/BottomNav';
+import { HomeTab } from './components/HomeTab';
+import { PracticeTab } from './components/PracticeTab';
+import { JourneyTab } from './components/JourneyTab';
+import { ProgressTab } from './components/ProgressTab';
+import { PlacementModal } from './components/PlacementModal';
+import { RoadmapModal } from './components/RoadmapModal';
+import { OnboardingModal } from './components/OnboardingModal';
+import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
 import { FreeKeyGuideModal } from './components/FreeKeyGuideModal';
 import { SessionSummaryModal } from './components/SessionSummaryModal';
-import { CueCardWidget } from './components/CueCardWidget';
-import { ShadowingStudio } from './components/ShadowingStudio';
-import { PhraseBooster } from './components/PhraseBooster';
 import { HistoryModal } from './components/HistoryModal';
-import { InterviewSetupPanel } from './components/InterviewSetupPanel';
-import { QuickHintDrawer } from './components/QuickHintDrawer';
-import { CoachRole, InterviewConfig, ProviderSettings } from './types';
-import { loadProviderSettings, saveProviderSettings, sanitizeProvider, isVoiceCapable } from './services/providers';
+import { ConfettiBurst } from './components/FluentlyEffects';
+import {
+  AppTab,
+  AuthUserProfile,
+  CoachRole,
+  DailyGoalMinutes,
+  FocusGoalId,
+  GamificationState,
+  InterviewConfig,
+  LearningRoadmap,
+  OnboardingProfile,
+  PlacementReport,
+  ProviderSettings,
+  RoadmapTask,
+  SpeechAnalysisEntry,
+  SupportLevel,
+  ThemeMode,
+} from './types';
+import {
+  loadProviderSettings,
+  saveProviderSettings,
+  sanitizeProvider,
+  isVoiceCapable,
+  findProvider,
+} from './services/providers';
 import { PRACTICE_TOPICS, buildCustomTopic, getSuggestedCategoriesForRole } from './services/topics';
 import {
   INTERVIEW_CONFIG_STORAGE_KEY,
@@ -22,54 +45,93 @@ import {
   loadInterviewConfig,
   saveInterviewConfig,
 } from './services/interview-presets';
+import {
+  PLACEMENT_STORAGE_KEY,
+  ROADMAP_STORAGE_KEY,
+  SPEECH_ANALYSES_STORAGE_KEY,
+  DAILY_GOAL_STORAGE_KEY,
+  PLACEMENT_SKIPPED_KEY,
+  buildProgressTimeline,
+  computeRecurringMistakes,
+  computeStudyMetrics,
+  getCurrentCefrAndSkills,
+  loadDailyGoalMinutes,
+  loadPlacementReports,
+  loadRoadmap,
+  loadSpeechAnalyses,
+  saveDailyGoalMinutes,
+  savePlacementReport,
+  savePlacementReportsList,
+  savePlacementSkipped,
+  saveRoadmap,
+  saveSpeechAnalysesList,
+  saveSpeechAnalysis,
+} from './services/learning-store';
+import {
+  adaptRoadmapAfterActivity,
+  generateLearningRoadmap,
+  markRoadmapTaskCompleted,
+  suggestTargetCefr,
+} from './services/roadmap-generator';
+import {
+  GAMIFICATION_STORAGE_KEY,
+  ONBOARDING_STORAGE_KEY,
+  addActiveSpeakingSeconds,
+  applyThemeMode,
+  claimQuestReward,
+  computeStreakWithFreeze,
+  defaultGamificationState,
+  defaultOnboardingProfile,
+  evaluateAchievements,
+  getDailyQuests,
+  getTodayActiveMinutes,
+  getTotalActiveMinutes,
+  getWeekActivityStrip,
+  loadGamificationState,
+  loadOnboardingProfile,
+  loadThemeMode,
+  resetDailyQuestsIfNewDay,
+  saveGamificationState,
+  saveOnboardingProfile,
+  saveThemeMode,
+} from './services/gamification';
+import {
+  cefrToSupportLevel,
+  loadSupportLevel,
+  saveSupportLevel,
+} from './services/level-support';
+import { subscribeAuthChanges } from './services/firebase';
+import {
+  CloudLearningSnapshot,
+  fetchCloudSnapshot,
+  hasLocalGuestData,
+  mergeGuestAndCloudSnapshot,
+  pushCloudSnapshot,
+} from './services/cloud-sync';
+import { parseBackupJson, serializeBackup } from './utils/backup';
 import { useT, useLang } from './i18n/store';
 import {
-  Mic,
-  MicOff,
-  Pause,
-  Play,
-  PhoneOff,
   Settings,
-  Loader2,
-  AlertTriangle,
-  Info,
-  History,
-  BookOpen,
-  Headphones,
-  Lightbulb,
   KeyRound,
-  Server,
-  BarChart3,
-  MessageSquareText,
   Download,
-  Sparkles,
-  Briefcase,
-  ChevronDown,
-  ChevronUp,
-  Languages,
+  UserCircle2,
+  Cloud,
 } from 'lucide-react';
 
 const PREFS_STORAGE_KEY = 'speakai_prefs';
 
-const CAREER_ROLES: { id: CoachRole; icon: string }[] = [
-  { id: 'job_interview', icon: '💼' },
-  { id: 'workplace_comm', icon: '🏢' },
+const ALL_ROLE_IDS: CoachRole[] = [
+  'job_interview',
+  'workplace_comm',
+  'ielts_examiner',
+  'friendly_chat',
+  'shadowing_coach',
+  'pronunciation_drill',
+  'roleplay_scenario',
+  'debate_partner',
+  'storytelling',
+  'vocabulary_builder',
 ];
-
-const GENERAL_ROLES: { id: CoachRole; icon: string }[] = [
-  { id: 'ielts_examiner', icon: '🎯' },
-  { id: 'friendly_chat', icon: '☕' },
-  { id: 'shadowing_coach', icon: '🔁' },
-  { id: 'pronunciation_drill', icon: '🗣️' },
-  { id: 'roleplay_scenario', icon: '🎭' },
-  { id: 'debate_partner', icon: '⚖️' },
-  { id: 'storytelling', icon: '📖' },
-  { id: 'vocabulary_builder', icon: '🧠' },
-];
-
-const ALL_ROLES = [...CAREER_ROLES, ...GENERAL_ROLES];
-
-type MobileSheetTab = 'transcript' | 'corrections' | 'vocab';
 
 function loadPrefs(): {
   role: CoachRole;
@@ -77,28 +139,31 @@ function loadPrefs(): {
   topicId: string;
   customTopic: string;
   vietnameseHints: boolean;
+  fromUrlRole: boolean;
 } {
   try {
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const urlRole = params?.get('role') as CoachRole | null;
-    const validUrlRole = ALL_ROLES.some((r) => r.id === urlRole) ? urlRole : null;
+    const validUrlRole = urlRole && ALL_ROLE_IDS.includes(urlRole) ? urlRole : null;
 
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
     return {
-      role: validUrlRole || parsed.role || 'job_interview',
+      role: validUrlRole || parsed.role || 'friendly_chat',
       voice: parsed.voice || 'Aoede',
-      topicId: parsed.topicId || 'job_custom_jd',
+      topicId: parsed.topicId || 'free',
       customTopic: parsed.customTopic || '',
       vietnameseHints: parsed.vietnameseHints !== undefined ? Boolean(parsed.vietnameseHints) : true,
+      fromUrlRole: Boolean(validUrlRole),
     };
   } catch {
     return {
-      role: 'job_interview',
+      role: 'friendly_chat',
       voice: 'Aoede',
-      topicId: 'job_custom_jd',
+      topicId: 'free',
       customTopic: '',
       vietnameseHints: true,
+      fromUrlRole: false,
     };
   }
 }
@@ -108,8 +173,10 @@ export default function App() {
   const [lang, setLangState] = useLang();
   const isVi = lang === 'vi';
 
-  const [settings, setSettings] = useState<ProviderSettings>(loadProviderSettings);
   const initialPrefs = useMemo(loadPrefs, []);
+  const [activeTab, setActiveTab] = useState<AppTab>(initialPrefs.fromUrlRole ? 'practice' : 'home');
+  const [themeMode, setThemeMode] = useState<ThemeMode>(loadThemeMode);
+  const [settings, setSettings] = useState<ProviderSettings>(loadProviderSettings);
   const [role, setRole] = useState<CoachRole>(initialPrefs.role);
   const [voice, setVoice] = useState(initialPrefs.voice);
   const [topicId, setTopicId] = useState<string>(initialPrefs.topicId);
@@ -117,10 +184,35 @@ export default function App() {
   const [vietnameseHints, setVietnameseHints] = useState<boolean>(initialPrefs.vietnameseHints);
   const [interviewConfig, setInterviewConfig] = useState<InterviewConfig>(loadInterviewConfig);
 
+  // Fluently Learning, Onboarding, Gamification & Level-Support State
+  const [onboarding, setOnboarding] = useState<OnboardingProfile>(loadOnboardingProfile);
+  const [gamification, setGamification] = useState<GamificationState>(() => loadGamificationState());
+  const [placements, setPlacements] = useState<PlacementReport[]>(loadPlacementReports);
+  const [roadmap, setRoadmap] = useState<LearningRoadmap | null>(loadRoadmap);
+  const [speechAnalyses, setSpeechAnalyses] = useState<SpeechAnalysisEntry[]>(loadSpeechAnalyses);
+  const [dailyGoalMinutes, setDailyGoalMinutes] = useState<DailyGoalMinutes>(loadDailyGoalMinutes);
+  const [supportLevel, setSupportLevel] = useState<SupportLevel>(() =>
+    loadSupportLevel(loadPlacementReports()[0]?.cefrLevel),
+  );
+  const [sessionActiveSeconds, setSessionActiveSeconds] = useState<number>(0);
+  const [confettiTrigger, setConfettiTrigger] = useState<number>(0);
+
+  // Firebase Auth & Offline-first Cloud Sync State
+  const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [pendingGuestMerge, setPendingGuestMerge] = useState(false);
+  const [cloudCacheForMerge, setCloudCacheForMerge] = useState<CloudLearningSnapshot | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+
+  // Modals & Drawers
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isKeyGuideOpen, setIsKeyGuideOpen] = useState(false);
   const [quickPresetId, setQuickPresetId] = useState<string | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isPlacementOpen, setIsPlacementOpen] = useState(false);
+  const [isReassessmentMode, setIsReassessmentMode] = useState(false);
+  const [isRoadmapOpen, setIsRoadmapOpen] = useState(false);
   const [showShadowStudio, setShowShadowStudio] = useState<boolean>(
     initialPrefs.role === 'shadowing_coach' || initialPrefs.role === 'pronunciation_drill',
   );
@@ -128,14 +220,20 @@ export default function App() {
   const [showQuickHint, setShowQuickHint] = useState<boolean>(false);
   const [pinnedShadowText, setPinnedShadowText] = useState<string | null>(null);
 
-  // Mobile sheet state
-  const [mobileTab, setMobileTab] = useState<MobileSheetTab>('transcript');
-  const [mobileSheetExpanded, setMobileSheetExpanded] = useState<boolean>(false);
-
   // PWA install prompt
   const [deferredPwaPrompt, setDeferredPwaPrompt] = useState<any>(null);
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
   const [pwaInstallHint, setPwaInstallHint] = useState<string | null>(null);
+
+  // Apply theme mode on mount & change
+  useEffect(() => {
+    applyThemeMode(themeMode);
+  }, [themeMode]);
+
+  const handleToggleTheme = (mode: ThemeMode) => {
+    setThemeMode(mode);
+    saveThemeMode(mode);
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -177,8 +275,8 @@ export default function App() {
     }
     setPwaInstallHint(
       isVi
-        ? '📲 Để cài trên Android Chrome: chạm menu (⋮) ở góc trên phải → chọn "Cài đặt ứng dụng" hoặc "Thêm vào Màn hình chính".'
-        : '📲 To install on Android Chrome: tap the browser menu (⋮) → "Install App" or "Add to Home Screen".',
+        ? '📲 Cài thủ công trên Android Chrome: bấm menu (⋮) góc trên phải → chọn "Cài đặt ứng dụng" hoặc "Thêm vào Màn hình chính". Trên iOS Safari: bấm Chia sẻ → "Thêm vào MH chính".'
+        : '📲 Manual install on Android Chrome: tap menu (⋮) → "Install App" or "Add to Home Screen". On iOS Safari: Share → "Add to Home Screen".',
     );
   };
 
@@ -203,6 +301,7 @@ export default function App() {
     saveProviderSettings(next);
   };
 
+  // Leitner parent iframe sync
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.data && e.data.type === 'LEITNER_SYNC_PROVIDERS') {
@@ -265,8 +364,10 @@ export default function App() {
     addFlashcard,
     clearVocab,
     deleteVocabCard,
+    replaceVocabCards,
     historyEntries,
     clearHistory,
+    replaceHistoryEntries,
     openHistoricalReport,
     feedbackLogs,
     transcript,
@@ -281,23 +382,218 @@ export default function App() {
     endSession,
   } = useGeminiLive(settings, updateSettings);
 
-  const handleWipeAllData = () => {
-    try {
-      localStorage.removeItem('speakai_providers');
-      localStorage.removeItem('gemini_api_key');
-      localStorage.removeItem(VOCAB_STORAGE_KEY);
-      localStorage.removeItem(HISTORY_STORAGE_KEY);
-      localStorage.removeItem(INTERVIEW_CONFIG_STORAGE_KEY);
-      localStorage.removeItem(PREFS_STORAGE_KEY);
-    } catch {
-      // ignore storage errors
+  // Active Speaking Time Tracker: increments ONLY when user is genuinely speaking!
+  const recordActiveSeconds = useCallback((seconds: number) => {
+    if (seconds <= 0) return;
+    setGamification((prev) => {
+      const next = addActiveSpeakingSeconds(prev, seconds);
+      saveGamificationState(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isConnected) {
+      setSessionActiveSeconds(0);
+      return;
     }
-    updateSettings({ providers: [], voiceProviderId: null, reportProviderId: null });
-    clearVocab();
-    clearHistory();
-    setIsSettingsOpen(false);
-    setPwaInstallHint(t('settings.wipeDone'));
+    const timer = window.setInterval(() => {
+      const userActivelySpeaking =
+        sessionMode === 'voice' && !isPaused && !isMuted && !isTalking && micVolume > 0.04;
+      if (userActivelySpeaking) {
+        setSessionActiveSeconds((s) => s + 1);
+        recordActiveSeconds(1);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isConnected, sessionMode, isPaused, isMuted, isTalking, micVolume, recordActiveSeconds]);
+
+  // Compute Streak with Streak Freeze & Achievements
+  const streakInfo = useMemo(
+    () => computeStreakWithFreeze(gamification, dailyGoalMinutes),
+    [gamification, dailyGoalMinutes],
+  );
+
+  // Persist streak freeze updates & evaluate achievements
+  useEffect(() => {
+    const evalRes = evaluateAchievements(
+      streakInfo.updatedState,
+      streakInfo.streakDays,
+      placements,
+      historyEntries,
+    );
+    const changed =
+      evalRes.newlyUnlocked.length > 0 ||
+      streakInfo.usedFreezeToday ||
+      evalRes.state.streakFreezes !== gamification.streakFreezes ||
+      evalRes.state.lastFreezeAwardMilestone !== gamification.lastFreezeAwardMilestone;
+
+    if (changed) {
+      setGamification(evalRes.state);
+      saveGamificationState(evalRes.state);
+      if (evalRes.newlyUnlocked.length > 0) {
+        setConfettiTrigger((c) => c + 1);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streakInfo.streakDays, placements.length, historyEntries.length]);
+
+  const todayActiveMinutes = useMemo(() => getTodayActiveMinutes(gamification), [gamification]);
+  const totalActiveMinutes = useMemo(() => getTotalActiveMinutes(gamification), [gamification]);
+  const weekStrip = useMemo(
+    () => getWeekActivityStrip(gamification, dailyGoalMinutes),
+    [gamification, dailyGoalMinutes],
+  );
+  const dailyQuests = useMemo(
+    () => getDailyQuests(gamification, dailyGoalMinutes),
+    [gamification, dailyGoalMinutes],
+  );
+
+  // Build snapshot helper for Firebase Cloud Sync (NEVER includes API keys!)
+  const buildLocalSnapshot = useCallback(
+    (): CloudLearningSnapshot => ({
+      schemaVersion: 1,
+      updatedAtIso: new Date().toISOString(),
+      onboarding,
+      dailyGoalMinutes,
+      placements,
+      roadmap,
+      history: historyEntries,
+      speechAnalyses,
+      vocabCards,
+      gamification,
+    }),
+    [onboarding, dailyGoalMinutes, placements, roadmap, historyEntries, speechAnalyses, vocabCards, gamification],
+  );
+
+  const applySnapshotToLocal = useCallback(
+    (snap: CloudLearningSnapshot) => {
+      setOnboarding(snap.onboarding);
+      saveOnboardingProfile(snap.onboarding);
+      setDailyGoalMinutes(snap.dailyGoalMinutes);
+      saveDailyGoalMinutes(snap.dailyGoalMinutes);
+      setPlacements(snap.placements);
+      savePlacementReportsList(snap.placements);
+      setRoadmap(snap.roadmap);
+      saveRoadmap(snap.roadmap);
+      replaceHistoryEntries(snap.history);
+      setSpeechAnalyses(snap.speechAnalyses);
+      saveSpeechAnalysesList(snap.speechAnalyses);
+      replaceVocabCards(snap.vocabCards);
+      setGamification(snap.gamification);
+      saveGamificationState(snap.gamification);
+    },
+    [replaceHistoryEntries, replaceVocabCards],
+  );
+
+  // Subscribe to Firebase Auth changes
+  useEffect(() => {
+    const unsub = subscribeAuthChanges(async (user) => {
+      setAuthUser(user);
+      if (!user) {
+        setPendingGuestMerge(false);
+        setSyncStatus('idle');
+        return;
+      }
+      try {
+        setSyncStatus('syncing');
+        const cloud = await fetchCloudSnapshot(user.uid);
+        const local = buildLocalSnapshot();
+        if (hasLocalGuestData(local) && cloud) {
+          setCloudCacheForMerge(cloud);
+          setPendingGuestMerge(true);
+          setSyncStatus('idle');
+        } else if (cloud && !hasLocalGuestData(local)) {
+          applySnapshotToLocal(cloud);
+          setSyncStatus('synced');
+        } else {
+          await pushCloudSnapshot(user.uid, local);
+          setSyncStatus('synced');
+        }
+      } catch {
+        setSyncStatus('error');
+      }
+    });
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Offline-first debounced background sync to Firestore whenever signed in
+  const syncTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!authUser || authUser.isGuest || pendingGuestMerge) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(async () => {
+      try {
+        setSyncStatus('syncing');
+        await pushCloudSnapshot(authUser.uid, buildLocalSnapshot());
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('error');
+      }
+    }, 1800);
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, [authUser, pendingGuestMerge, buildLocalSnapshot]);
+
+  const handleConfirmMergeGuestToCloud = async () => {
+    if (!authUser) return;
+    const merged = mergeGuestAndCloudSnapshot(buildLocalSnapshot(), cloudCacheForMerge);
+    applySnapshotToLocal(merged);
+    setPendingGuestMerge(false);
+    try {
+      setSyncStatus('syncing');
+      await pushCloudSnapshot(authUser.uid, merged);
+      setSyncStatus('synced');
+    } catch {
+      setSyncStatus('error');
+    }
   };
+
+  const handleSkipGuestMerge = () => {
+    if (cloudCacheForMerge) {
+      applySnapshotToLocal(cloudCacheForMerge);
+    }
+    setPendingGuestMerge(false);
+    setSyncStatus('synced');
+  };
+
+  const handleForceSyncNow = async () => {
+    if (!authUser) return;
+    try {
+      setSyncStatus('syncing');
+      await pushCloudSnapshot(authUser.uid, buildLocalSnapshot());
+      setSyncStatus('synced');
+    } catch {
+      setSyncStatus('error');
+    }
+  };
+
+  // Adaptive Roadmap: auto-mark today's task done & inject recurring mistakes when a new session is recorded
+  const prevHistoryCountRef = useRef<number>(historyEntries.length);
+  useEffect(() => {
+    if (historyEntries.length > prevHistoryCountRef.current && roadmap) {
+      const latest = historyEntries[0];
+      const mistakeNotes = (latest?.feedbackLogs || [])
+        .map((f) => f.explanation || f.userSpoke)
+        .filter(Boolean)
+        .slice(0, 3);
+      const updated = adaptRoadmapAfterActivity(roadmap, {
+        action:
+          latest?.role === 'shadowing_coach'
+            ? 'shadowing'
+            : latest?.role === 'pronunciation_drill'
+              ? 'pronunciation'
+              : 'voice_session',
+        role: latest?.role,
+        newMistakeNotes: mistakeNotes,
+      });
+      setRoadmap(updated);
+      saveRoadmap(updated);
+    }
+    prevHistoryCountRef.current = historyEntries.length;
+  }, [historyEntries, roadmap]);
 
   useEffect(() => {
     try {
@@ -309,6 +605,33 @@ export default function App() {
     }
   }, [vocabCards]);
 
+  // Derived Fluently analytics
+  const studyMetrics = useMemo(
+    () => computeStudyMetrics(historyEntries, speechAnalyses, placements),
+    [historyEntries, speechAnalyses, placements],
+  );
+  const progressTimeline = useMemo(
+    () => buildProgressTimeline(historyEntries, placements, speechAnalyses),
+    [historyEntries, placements, speechAnalyses],
+  );
+  const recurringMistakes = useMemo(
+    () => computeRecurringMistakes(historyEntries, speechAnalyses, placements),
+    [historyEntries, speechAnalyses, placements],
+  );
+  const currentLevelInfo = useMemo(
+    () => getCurrentCefrAndSkills(placements, progressTimeline),
+    [placements, progressTimeline],
+  );
+
+  const reportProvider = useMemo(
+    () =>
+      findProvider(settings, settings.reportProviderId) ||
+      findProvider(settings, settings.voiceProviderId) ||
+      settings.providers[0] ||
+      null,
+    [settings],
+  );
+
   const handleRoleChange = (nextRole: CoachRole) => {
     setRole(nextRole);
     if (nextRole === 'shadowing_coach' || nextRole === 'pronunciation_drill') {
@@ -316,7 +639,7 @@ export default function App() {
     }
     const nextCats = getSuggestedCategoriesForRole(nextRole);
     const nextAvailable = PRACTICE_TOPICS.filter((tp) => nextCats.includes(tp.category));
-    if (topicId !== 'custom' && !nextAvailable.some((tp) => tp.id === topicId)) {
+    if (topicId !== 'custom_topic' && !nextAvailable.some((tp) => tp.id === topicId)) {
       const preferred = nextAvailable.find((tp) => tp.id !== 'free') || nextAvailable[0];
       setTopicId(preferred ? preferred.id : 'free');
     }
@@ -325,7 +648,7 @@ export default function App() {
   const allowedCategories = getSuggestedCategoriesForRole(role);
   const availableTopics = PRACTICE_TOPICS.filter((tp) => allowedCategories.includes(tp.category));
   const selectedTopic =
-    topicId === 'custom'
+    topicId === 'custom_topic'
       ? buildCustomTopic(customTopicText)
       : availableTopics.find((tp) => tp.id === topicId) || PRACTICE_TOPICS[0];
 
@@ -336,36 +659,45 @@ export default function App() {
     return selectedTopic.id === 'free'
       ? undefined
       : isVi
-      ? selectedTopic.titleVi || selectedTopic.title
-      : selectedTopic.title;
+        ? selectedTopic.titleVi || selectedTopic.title
+        : selectedTopic.title;
   };
 
   const buildEffectivePrompt = () => {
+    const interestsList = [...onboarding.interests, onboarding.customInterest].filter(Boolean).join(', ');
+    const recentMistakeNote =
+      recurringMistakes.length > 0
+        ? `User's recent recurring mistake to gently weave in for practice: "${recurringMistakes[0].pattern}".`
+        : '';
+    const personaNote = `You are ${onboarding.tutorName}, a warm Fluently-style AI English speaking coach. User interests: ${interestsList || 'daily life & career'}. Correction style: ${onboarding.correctionStyle === 'gentle_end_of_turn' ? 'gentle brief tip at end of turn' : 'save corrections for end of session to preserve flow'}. ${recentMistakeNote}`;
+
     if (role === 'job_interview') {
       const customBrief = buildInterviewPrompt(interviewConfig);
-      return selectedTopic.prompt ? `${customBrief}\n\n${selectedTopic.prompt}` : customBrief;
+      return `${personaNote}\n\n${selectedTopic.prompt ? `${customBrief}\n\n${selectedTopic.prompt}` : customBrief}`;
     }
-    return selectedTopic.prompt;
+    return selectedTopic.prompt ? `${personaNote}\n\n${selectedTopic.prompt}` : personaNote;
   };
 
   const sessionOptions = {
     vietnameseHints,
-    speechSpeed: role === 'job_interview' ? interviewConfig.speechSpeed : 1.0,
+    speechSpeed: role === 'job_interview' ? interviewConfig.speechSpeed : onboarding.speechSpeed,
     interviewConfig: role === 'job_interview' ? interviewConfig : undefined,
   };
 
-  const handleStart = () => {
+  const handleStartVoice = () => {
+    setActiveTab('practice');
     startSession(role, voice, buildEffectivePrompt(), getActiveTopicTitle(), 'voice', sessionOptions);
   };
 
   const handleStartTextChat = () => {
-    setMobileTab('transcript');
-    setMobileSheetExpanded(true);
+    setActiveTab('practice');
     startSession(role, voice, buildEffectivePrompt(), getActiveTopicTitle(), 'text', sessionOptions);
   };
 
   const handleSendText = (text: string) => {
     sendTextMessage(text, role, voice, buildEffectivePrompt(), getActiveTopicTitle(), sessionOptions);
+    // Estimate ~6s active speaking/composition credit for text-chat fallback
+    recordActiveSeconds(6);
   };
 
   const handleShadowFromTranscript = (text: string) => {
@@ -373,683 +705,594 @@ export default function App() {
     setShowShadowStudio(true);
   };
 
+  const handleSupportLevelChange = (lvl: SupportLevel) => {
+    setSupportLevel(lvl);
+    saveSupportLevel(lvl);
+  };
+
+  const handleCompleteOnboarding = (profile: OnboardingProfile, startPlacementNow: boolean) => {
+    setOnboarding(profile);
+    saveOnboardingProfile(profile);
+    setDailyGoalMinutes(profile.dailyGoalMinutes);
+    saveDailyGoalMinutes(profile.dailyGoalMinutes);
+    setIsOnboardingOpen(false);
+
+    // Auto-generate personalized local roadmap immediately so Journey tab is never empty
+    const mappedGoals: FocusGoalId[] = profile.goals.filter((g): g is FocusGoalId =>
+      ['daily_comm', 'workplace', 'job_interview', 'ielts', 'pronunciation_fillers'].includes(g),
+    );
+    const startCefr = placements[0]?.cefrLevel || (profile.confidenceLevel <= 2 ? 'A2' : 'B1');
+    const autoMap = generateLearningRoadmap({
+      durationMonths: profile.roadmapMonths,
+      dailyMinutes: profile.dailyGoalMinutes,
+      focusGoals: mappedGoals.length > 0 ? mappedGoals : ['workplace'],
+      startCefr,
+      targetCefr: suggestTargetCefr(startCefr, profile.roadmapMonths),
+      placement: placements[0] || null,
+      recurringMistakes,
+    });
+    setRoadmap(autoMap);
+    saveRoadmap(autoMap);
+    handleSupportLevelChange(cefrToSupportLevel(startCefr));
+
+    if (startPlacementNow) {
+      setIsReassessmentMode(false);
+      setIsPlacementOpen(true);
+    }
+  };
+
+  const handleCompleteRetryDrill = () => {
+    setGamification((prev) => {
+      const fresh = resetDailyQuestsIfNewDay(prev);
+      const next: GamificationState = {
+        ...fresh,
+        xp: fresh.xp + 10,
+        dailyRetryDrillsCount: fresh.dailyRetryDrillsCount + 1,
+        totalRetryDrills: fresh.totalRetryDrills + 1,
+      };
+      saveGamificationState(next);
+      return next;
+    });
+  };
+
+  const handleCompleteMiniGame = (activeSec: number, xpEarned: number) => {
+    setGamification((prev) => {
+      const withTime = addActiveSpeakingSeconds(prev, activeSec);
+      const next: GamificationState = {
+        ...withTime,
+        xp: withTime.xp + xpEarned,
+        dailyMiniGameOrFlashcardCount: withTime.dailyMiniGameOrFlashcardCount + 1,
+        totalMiniGames: withTime.totalMiniGames + 1,
+      };
+      saveGamificationState(next);
+      return next;
+    });
+    setConfettiTrigger((c) => c + 1);
+  };
+
+  const handleClaimQuest = (questId: 'speak_goal' | 'retry_drill' | 'mini_or_flash', xpReward: number) => {
+    setGamification((prev) => {
+      const next = claimQuestReward(prev, questId, xpReward);
+      saveGamificationState(next);
+      return next;
+    });
+    setConfettiTrigger((c) => c + 1);
+  };
+
+  const handleLaunchRoadmapTask = (task: RoadmapTask) => {
+    if (task.action === 'reassessment') {
+      setIsReassessmentMode(true);
+      setIsPlacementOpen(true);
+      return;
+    }
+    if (task.action === 'speech_analyzer' || task.action === 'flashcards') {
+      setActiveTab('progress');
+      return;
+    }
+    if (task.action === 'shadowing') {
+      handleRoleChange('shadowing_coach');
+      setShowShadowStudio(true);
+      setActiveTab('practice');
+      return;
+    }
+    if (task.action === 'pronunciation') {
+      handleRoleChange('pronunciation_drill');
+      setShowShadowStudio(true);
+      setActiveTab('practice');
+      return;
+    }
+    if (task.role) handleRoleChange(task.role);
+    if (task.topicId) setTopicId(task.topicId);
+    setActiveTab('practice');
+  };
+
+  const handleToggleRoadmapTask = (dayNumber: number, taskId: string, completed: boolean) => {
+    if (!roadmap) return;
+    const next = markRoadmapTaskCompleted(roadmap, dayNumber, taskId, completed);
+    setRoadmap(next);
+    saveRoadmap(next);
+  };
+
+  const handlePlacementComplete = (newReport: PlacementReport) => {
+    const nextList = savePlacementReport(newReport);
+    setPlacements(nextList);
+    savePlacementSkipped(false);
+    handleSupportLevelChange(cefrToSupportLevel(newReport.cefrLevel));
+    setConfettiTrigger((c) => c + 1);
+    if (roadmap && newReport.isReassessment) {
+      const adapted = adaptRoadmapAfterActivity(roadmap, { action: 'reassessment' });
+      setRoadmap(adapted);
+      saveRoadmap(adapted);
+    }
+  };
+
+  const handleAnalysisComplete = (entry: SpeechAnalysisEntry) => {
+    const next = saveSpeechAnalysis(entry);
+    setSpeechAnalyses(next);
+    recordActiveSeconds(Math.max(15, entry.durationSeconds || 30));
+    if (roadmap) {
+      const adapted = adaptRoadmapAfterActivity(roadmap, {
+        action: 'speech_analyzer',
+        newMistakeNotes: entry.recurringWeaknesses.slice(0, 2),
+      });
+      setRoadmap(adapted);
+      saveRoadmap(adapted);
+    }
+  };
+
+  const handleExportBackup = (includeApiKeys: boolean) => {
+    const json = serializeBackup({
+      includeApiKeys,
+      history: historyEntries,
+      vocab: vocabCards,
+      placements,
+      roadmap,
+      speechAnalyses,
+      dailyGoalMinutes,
+      interviewConfig,
+      prefs: { role, voice, topicId, customTopic: customTopicText, vietnameseHints },
+      providers: includeApiKeys ? settings : undefined,
+    });
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SpeakAI_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackup = (rawJson: string): { ok: boolean; message: string } => {
+    const parsed = parseBackupJson(rawJson);
+    if (!parsed.ok) {
+      return { ok: false, message: parsed.error };
+    }
+    const d = parsed.payload.data;
+    if (d.history) replaceHistoryEntries(d.history);
+    if (d.vocab) replaceVocabCards(d.vocab);
+    if (d.placements) {
+      setPlacements(d.placements);
+      savePlacementReportsList(d.placements);
+    }
+    if (d.roadmap !== undefined) {
+      setRoadmap(d.roadmap ?? null);
+      saveRoadmap(d.roadmap ?? null);
+    }
+    if (d.speechAnalyses) {
+      setSpeechAnalyses(d.speechAnalyses);
+      saveSpeechAnalysesList(d.speechAnalyses);
+    }
+    if (d.dailyGoalMinutes) {
+      setDailyGoalMinutes(d.dailyGoalMinutes);
+      saveDailyGoalMinutes(d.dailyGoalMinutes);
+    }
+    if (d.interviewConfig) {
+      handleInterviewConfigChange(d.interviewConfig);
+    }
+    if (d.providers && d.providers.providers?.length) {
+      updateSettings(d.providers);
+    }
+    return {
+      ok: true,
+      message: isVi
+        ? `Đã khôi phục thành công: ${parsed.summary.historyCount} buổi nói, ${parsed.summary.vocabCount} flashcard, ${parsed.summary.placementCount} bài test${parsed.summary.hasRoadmap ? ', lộ trình học' : ''}.`
+        : `Restored ${parsed.summary.historyCount} sessions, ${parsed.summary.vocabCount} flashcards, and ${parsed.summary.placementCount} placement records.`,
+    };
+  };
+
+  const handleWipeAllData = () => {
+    try {
+      [
+        'speakai_providers',
+        'gemini_api_key',
+        VOCAB_STORAGE_KEY,
+        HISTORY_STORAGE_KEY,
+        INTERVIEW_CONFIG_STORAGE_KEY,
+        PREFS_STORAGE_KEY,
+        PLACEMENT_STORAGE_KEY,
+        ROADMAP_STORAGE_KEY,
+        SPEECH_ANALYSES_STORAGE_KEY,
+        DAILY_GOAL_STORAGE_KEY,
+        PLACEMENT_SKIPPED_KEY,
+        GAMIFICATION_STORAGE_KEY,
+        ONBOARDING_STORAGE_KEY,
+      ].forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore storage errors
+    }
+    updateSettings({ providers: [], voiceProviderId: null, reportProviderId: null });
+    clearVocab();
+    clearHistory();
+    setPlacements([]);
+    setRoadmap(null);
+    setSpeechAnalyses([]);
+    setDailyGoalMinutes(10);
+    setOnboarding(defaultOnboardingProfile());
+    setGamification(defaultGamificationState());
+    setIsSettingsOpen(false);
+    setPwaInstallHint(t('settings.wipeDone'));
+  };
+
   const lastCoachQuestion = useMemo(() => {
     const found = [...transcript].reverse().find((e) => e.role === 'model' && e.text.trim().length > 0);
     return found?.text;
   }, [transcript]);
 
-  const minutes = String(Math.floor(sessionSeconds / 60)).padStart(2, '0');
-  const seconds = String(sessionSeconds % 60).padStart(2, '0');
-  const voiceCapableProviders = settings.providers.filter((p) => isVoiceCapable(p.kind));
   const hasReportAvailable =
     stats.durationSeconds > 0 || transcript.length > 0 || report !== null || historyEntries.length > 0;
+  const isSessionActive = isConnected || phase === 'connecting';
+
+  const headerTitle =
+    activeTab === 'home'
+      ? isVi
+        ? 'Hôm nay'
+        : 'Today'
+      : activeTab === 'practice'
+      ? isVi
+        ? 'Luyện nói AI'
+        : 'Speak'
+      : activeTab === 'journey'
+      ? isVi
+        ? 'Hành trình'
+        : 'Journey'
+      : isVi
+      ? 'Tiến độ & Phân tích'
+      : 'Progress';
+
+  const effectiveStreak = Math.max(streakInfo.streakDays, studyMetrics.streakDays);
 
   return (
-    <div className="min-h-[100dvh] bg-background flex flex-col justify-between px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-28 lg:pb-6 max-w-6xl mx-auto w-full overflow-x-hidden">
-      {/* HEADER */}
-      <header className="flex items-center justify-between pb-3 border-b border-slate-800/80 gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img
-            src="./icon.svg"
-            alt="SpeakAI Coach"
-            className="w-9 h-9 rounded-xl shadow-lg shadow-indigo-600/30 select-none shrink-0"
-          />
-          <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
-              SpeakAI Coach
-            </h1>
-            <p className="text-[11px] text-slate-400 truncate">
-              {t('header.roleLine', { role: t(`roles.${role}`), voice })}
-            </p>
-          </div>
-        </div>
+    <div className="min-h-[100dvh] bg-canvas text-ink flex w-full overflow-x-clip">
+      <ConfettiBurst triggerKey={confettiTrigger} />
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isConnected && (
-            <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 px-2.5 py-1.5 rounded-full text-xs font-mono text-emerald-400">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-              {minutes}:{seconds}
-            </div>
-          )}
+      {/* Desktop Left Sidebar + Mobile Bottom Tab Bar */}
+      <BottomNav
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        hideMobileBar={isSessionActive && activeTab === 'practice'}
+        streakDays={effectiveStreak}
+        xp={gamification.xp}
+        hasPlacement={placements.length > 0}
+        isStandalone={isStandalone}
+        authUser={authUser}
+        onOpenAuth={() => setIsAuthOpen(true)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenKeyGuide={() => setIsKeyGuideOpen(true)}
+        onInstallPwa={handleInstallPwa}
+      />
 
-          {!isStandalone && (
-            <button
-              onClick={handleInstallPwa}
-              className="hidden sm:flex min-h-[40px] items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-200 transition text-xs font-semibold"
-              title={t('header.installTitle')}
-            >
-              <Download className="w-4 h-4 text-indigo-400" />
-              <span>{t('header.install')}</span>
-            </button>
-          )}
-
-          {voiceCapableProviders.length > 0 && (
-            <div className="hidden md:flex items-center gap-1.5 bg-surface border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs">
-              <Server className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              <select
-                value={settings.voiceProviderId ?? ''}
-                disabled={isConnected || phase === 'connecting'}
-                onChange={(e) => {
-                  const id = e.target.value || null;
-                  updateSettings({ ...settings, voiceProviderId: id, reportProviderId: id ?? settings.reportProviderId });
-                }}
-                aria-label="Active Voice Provider"
-                className="bg-transparent text-slate-200 font-medium outline-none text-xs max-w-[140px] truncate cursor-pointer disabled:opacity-60"
-              >
-                {voiceCapableProviders.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-slate-900 text-slate-200">
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <button
-            onClick={() => setIsKeyGuideOpen(true)}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 transition text-xs font-semibold"
-            title={t('header.freeKeysTitle')}
-          >
-            <KeyRound className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="hidden sm:inline">{t('header.freeKeys')}</span>
-          </button>
-
-          <button
-            onClick={() => setIsHistoryOpen(true)}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-surface border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 transition text-xs font-medium"
-            title={t('history.title')}
-          >
-            <History className="w-4 h-4 text-indigo-400" />
-            {historyEntries.length > 0 && (
-              <span className="px-1.5 rounded-full bg-indigo-600/30 text-indigo-300 text-[10px] font-bold">
-                {historyEntries.length}
-              </span>
-            )}
-          </button>
-
-          {/* Quick VI | EN toggle */}
-          <div className="flex items-center rounded-xl bg-surface border border-slate-800 p-0.5 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => setLangState('vi')}
-              className={`px-2 py-1.5 rounded-lg transition ${
-                isVi ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-              aria-label="Tiếng Việt"
-            >
-              VI
-            </button>
-            <button
-              type="button"
-              onClick={() => setLangState('en')}
-              className={`px-2 py-1.5 rounded-lg transition ${
-                !isVi ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-              aria-label="English"
-            >
-              EN
-            </button>
-          </div>
-
-          <button
-            onClick={() => setIsSettingsOpen(true)}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-surface border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 transition"
-            title={t('settings.title')}
-            aria-label={t('settings.title')}
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-        </div>
-      </header>
-
-      {/* MAIN */}
-      <main className="flex-1 flex flex-col items-center gap-4 my-3 sm:my-4 w-full">
-        {/* Welcome Banner when no API key is configured yet */}
-        {settings.providers.length === 0 && (
-          <div className="w-full bg-gradient-to-r from-indigo-950/80 via-slate-900 to-emerald-950/60 border border-indigo-500/40 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
-            <div className="space-y-1">
-              <h2 className="text-sm sm:text-base font-bold text-white">{t('welcome.title')}</h2>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{t('welcome.subtitle')}</p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-              <button
-                onClick={() => setIsKeyGuideOpen(true)}
-                className="min-h-[44px] flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition"
-              >
-                {t('welcome.getFreeKey')}
-              </button>
-              <button
-                onClick={() => setIsSettingsOpen(true)}
-                className="min-h-[44px] flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs sm:text-sm font-semibold transition"
-              >
-                {t('welcome.openSettings')}
-              </button>
+      {/* Main Content Column */}
+      <div className="flex-1 min-w-0 flex flex-col justify-between px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-24 lg:pb-8 max-w-5xl mx-auto w-full">
+        {/* TOP HEADER */}
+        <header className="flex items-center justify-between pb-3 border-b border-line gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="./icon.svg"
+              alt="SpeakAI Coach"
+              className="lg:hidden w-8 h-8 rounded-xl shadow-brand-soft select-none shrink-0"
+            />
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-extrabold text-ink tracking-tight truncate">
+                {headerTitle}
+              </h1>
+              <p className="text-[11px] font-medium text-inkMuted truncate">
+                {activeTab === 'practice'
+                  ? `${onboarding.tutorName} • ${t(`roles.${role}`)}`
+                  : isVi
+                  ? 'SpeakAI Coach • Gia sư tiếng Anh AI'
+                  : 'SpeakAI Coach • AI Speaking Tutor'}
+              </p>
             </div>
           </div>
-        )}
 
-        {/* Mode Selector — Featured Interview & Workplace + General */}
-        <div className="w-full space-y-2">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 text-xs text-indigo-300 font-semibold">
-              <Briefcase className="w-3.5 h-3.5 text-indigo-400" />
-              <span>{t('mode.careerGroup')}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {/* Toggle Vietnamese Hints during conversation */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isStandalone && (
               <button
                 type="button"
-                onClick={() => setVietnameseHints((v) => !v)}
-                className={`min-h-[34px] flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border transition ${
-                  vietnameseHints
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                    : 'bg-surface border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
+                onClick={handleInstallPwa}
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-brand-soft hover:bg-brand/15 text-brand transition text-xs font-extrabold"
+                title={t('header.installTitle')}
+                aria-label={t('header.installTitle')}
               >
-                <Languages className="w-3.5 h-3.5" />
-                <span>{vietnameseHints ? t('actions.viHintOn') : t('actions.viHintOff')}</span>
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{isVi ? 'Cài App' : 'Install'}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => setShowShadowStudio((v) => !v)}
-                className={`hidden sm:flex min-h-[34px] items-center gap-1.5 px-2.5 py-1 rounded-xl border transition text-xs font-medium ${
-                  showShadowStudio
-                    ? 'bg-indigo-600/25 border-indigo-500/50 text-indigo-200'
-                    : 'bg-surface border-slate-800 text-slate-300 hover:text-white'
-                }`}
-              >
-                <Headphones className="w-3.5 h-3.5 text-indigo-400" />
-                <span>{t('shadow.toggleBtn')}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Featured 2 Career Buttons + Horizontal General Strip */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {CAREER_ROLES.map((r) => {
-              const active = role === r.id;
-              return (
-                <button
-                  key={r.id}
-                  disabled={isConnected || phase === 'connecting'}
-                  onClick={() => handleRoleChange(r.id)}
-                  className={`min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition border disabled:opacity-60 ${
-                    active
-                      ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white border-indigo-400 shadow-md shadow-indigo-600/25'
-                      : 'bg-indigo-950/40 text-indigo-200 hover:text-white border-indigo-500/35 hover:border-indigo-400/60'
-                  }`}
-                >
-                  <span>{r.icon}</span>
-                  <span>{t(`roles.${r.id}`)}</span>
-                </button>
-              );
-            })}
-
-            <div className="w-px h-6 bg-slate-800 shrink-0 mx-0.5" />
-
-            {GENERAL_ROLES.map((r) => {
-              const active = role === r.id;
-              return (
-                <button
-                  key={r.id}
-                  disabled={isConnected || phase === 'connecting'}
-                  onClick={() => handleRoleChange(r.id)}
-                  className={`min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition border disabled:opacity-60 ${
-                    active
-                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/20'
-                      : 'bg-surface/90 text-slate-300 hover:text-white border-slate-800 hover:border-slate-700'
-                  }`}
-                >
-                  <span>{r.icon}</span>
-                  <span>{t(`roles.${r.id}`)}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Custom Interview Setup Panel (shown for Job Interview mode when idle) */}
-        {role === 'job_interview' && !isConnected && phase !== 'connecting' && (
-          <InterviewSetupPanel
-            config={interviewConfig}
-            onChange={handleInterviewConfigChange}
-          />
-        )}
-
-        {/* Quick Hint ("Bí ý") Drawer */}
-        {showQuickHint && (
-          <QuickHintDrawer
-            isOpen={showQuickHint}
-            onClose={() => setShowQuickHint(false)}
-            role={role}
-            topicId={selectedTopic.id}
-            interviewConfig={role === 'job_interview' ? interviewConfig : undefined}
-            lastCoachQuestion={lastCoachQuestion}
-          />
-        )}
-
-        {/* Phrase Bank Drawer (1-tap Workplace / Interview / General phrases) */}
-        {showPhraseBooster && (
-          <PhraseBooster role={role} onClose={() => setShowPhraseBooster(false)} />
-        )}
-
-        {/* Shadowing Studio */}
-        {showShadowStudio && (
-          <ShadowingStudio
-            transcript={transcript}
-            externalTargetText={pinnedShadowText}
-            onClearExternalTarget={() => setPinnedShadowText(null)}
-          />
-        )}
-
-        {/* CORE STAGE: Desktop 3-col, Mobile Focused Orb */}
-        <div className="w-full flex flex-col lg:flex-row items-center lg:items-stretch justify-around gap-5 lg:gap-6">
-          {/* Desktop Left: Live Corrections */}
-          <div className="hidden lg:block lg:w-1/3 h-96">
-            <LiveFeedbackPanel logs={feedbackLogs} />
-          </div>
-
-          {/* Center: Topic + Orb + Desktop Controls */}
-          <div className="flex flex-col items-center justify-center w-full max-w-md">
-            {/* Topic selector (compact when connected) */}
-            {(!isConnected || selectedTopic.cueBullets) && (
-              <div className="w-full mb-2">
-                <label className="flex items-center gap-1.5 text-xs text-slate-400 font-medium mb-1">
-                  <BookOpen className="w-3.5 h-3.5 text-indigo-400" />
-                  {t('topic.label')}
-                </label>
-                <select
-                  value={selectedTopic.id}
-                  disabled={isConnected || phase === 'connecting'}
-                  onChange={(e) => setTopicId(e.target.value)}
-                  className="w-full min-h-[44px] bg-surface border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-500 disabled:opacity-60 transition"
-                >
-                  {availableTopics.map((tp) => (
-                    <option key={tp.id} value={tp.id}>
-                      {isVi ? tp.titleVi || tp.title : tp.title}
-                    </option>
-                  ))}
-                  <option value="custom">{t('topic.customOption')}</option>
-                </select>
-
-                {topicId === 'custom' && (
-                  <input
-                    type="text"
-                    value={customTopicText}
-                    disabled={isConnected || phase === 'connecting'}
-                    onChange={(e) => setCustomTopicText(e.target.value)}
-                    placeholder={t('topic.customPlaceholder')}
-                    className="mt-2 w-full min-h-[44px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-500"
-                  />
-                )}
-              </div>
             )}
 
-            <CueCardWidget topic={selectedTopic} />
+            <button
+              type="button"
+              onClick={() => setIsAuthOpen(true)}
+              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center px-2 rounded-xl bg-card border border-line text-brand transition"
+              title={isVi ? 'Tài khoản & Đồng bộ Cloud' : 'Account & Cloud Sync'}
+              aria-label="Account"
+            >
+              {authUser && !authUser.isGuest ? (
+                <Cloud className="w-4 h-4 text-mint" />
+              ) : (
+                <UserCircle2 className="w-4 h-4" />
+              )}
+            </button>
 
-            <VisualizerOrb
+            <button
+              type="button"
+              onClick={() => setIsKeyGuideOpen(true)}
+              className="hidden sm:flex lg:hidden min-h-[38px] min-w-[38px] items-center justify-center px-2 rounded-xl bg-mint-soft text-emerald-700 dark:text-emerald-300 transition"
+              title={t('header.freeKeysTitle')}
+              aria-label={t('header.freeKeysTitle')}
+            >
+              <KeyRound className="w-4 h-4" />
+            </button>
+
+            <div className="lg:hidden flex items-center rounded-xl bg-card border border-line p-0.5 text-[11px] font-extrabold">
+              <button
+                type="button"
+                onClick={() => setLangState('vi')}
+                className={`px-2 py-1 rounded-lg transition ${
+                  isVi ? 'bg-brand text-white' : 'text-inkMuted'
+                }`}
+              >
+                VI
+              </button>
+              <button
+                type="button"
+                onClick={() => setLangState('en')}
+                className={`px-2 py-1 rounded-lg transition ${
+                  !isVi ? 'bg-brand text-white' : 'text-inkMuted'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-card border border-line text-inkBody hover:text-ink transition"
+              title={t('settings.title')}
+              aria-label={t('settings.title')}
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Manual PWA Install Hint Banner */}
+        {pwaInstallHint && (
+          <button
+            type="button"
+            onClick={() => setPwaInstallHint(null)}
+            className="mt-3 w-full flex items-center gap-2 text-xs text-brand bg-brand-soft border border-brand/25 px-3.5 py-2.5 rounded-2xl text-left font-medium"
+          >
+            <Download className="w-4 h-4 shrink-0" />
+            <span className="leading-relaxed">{pwaInstallHint}</span>
+          </button>
+        )}
+
+        {/* TAB CONTENT */}
+        <main className="flex-1 my-4 w-full">
+          {activeTab === 'home' && (
+            <HomeTab
+              hasProviders={settings.providers.length > 0}
+              onboarding={onboarding}
+              todayActiveMinutes={todayActiveMinutes}
+              dailyGoalMinutes={dailyGoalMinutes}
+              streakDays={effectiveStreak}
+              streakFreezes={gamification.streakFreezes}
+              xp={gamification.xp}
+              weekStrip={weekStrip}
+              dailyQuests={dailyQuests}
+              onClaimQuest={handleClaimQuest}
+              latestPlacement={placements[0] || null}
+              roadmap={roadmap}
+              onStartTask={(task) => handleLaunchRoadmapTask(task)}
+              onToggleTask={handleToggleRoadmapTask}
+              onOpenOnboarding={() => setIsOnboardingOpen(true)}
+              onOpenPlacement={() => {
+                setIsReassessmentMode(placements.length > 0);
+                setIsPlacementOpen(true);
+              }}
+              onOpenRoadmap={() => setIsRoadmapOpen(true)}
+              onOpenJourneyTab={() => setActiveTab('journey')}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              onOpenKeyGuide={() => setIsKeyGuideOpen(true)}
+              onQuickStartPractice={() => setActiveTab('practice')}
+            />
+          )}
+
+          {activeTab === 'practice' && (
+            <PracticeTab
+              role={role}
+              onRoleChange={handleRoleChange}
+              availableTopics={availableTopics}
+              selectedTopic={selectedTopic}
+              topicId={topicId}
+              onTopicChange={setTopicId}
+              customTopicText={customTopicText}
+              onCustomTopicChange={setCustomTopicText}
+              vietnameseHints={vietnameseHints}
+              onToggleVietnameseHints={() => setVietnameseHints((v) => !v)}
+              interviewConfig={interviewConfig}
+              onInterviewConfigChange={handleInterviewConfigChange}
+              showShadowStudio={showShadowStudio}
+              onToggleShadowStudio={() => setShowShadowStudio((v) => !v)}
+              pinnedShadowText={pinnedShadowText}
+              onClearPinnedShadowText={() => setPinnedShadowText(null)}
+              onShadowFromTranscript={handleShadowFromTranscript}
+              showPhraseBooster={showPhraseBooster}
+              onTogglePhraseBooster={() => setShowPhraseBooster((v) => !v)}
+              showQuickHint={showQuickHint}
+              onToggleQuickHint={() => setShowQuickHint((v) => !v)}
+              lastCoachQuestion={lastCoachQuestion}
+              supportLevel={supportLevel}
+              onSupportLevelChange={handleSupportLevelChange}
+              activeSpeakingSeconds={sessionActiveSeconds}
+              tutorName={onboarding.tutorName}
+              interests={[...onboarding.interests, onboarding.customInterest].filter(Boolean)}
+              recurringMistakes={recurringMistakes}
+              translationProvider={reportProvider}
+              onCompleteRetryDrill={handleCompleteRetryDrill}
+              onCompleteMiniGame={handleCompleteMiniGame}
               phase={phase}
+              sessionMode={sessionMode}
               isConnected={isConnected}
-              isAiTalking={isTalking}
+              isTalking={isTalking}
               isProcessing={isProcessing}
               isPaused={isPaused}
-              aiVolume={aiVolume}
-              micVolume={micVolume}
+              onTogglePause={togglePause}
               isMuted={isMuted}
+              onToggleMute={toggleMute}
+              micVolume={micVolume}
+              aiVolume={aiVolume}
+              sessionSeconds={sessionSeconds}
+              transcript={transcript}
+              feedbackLogs={feedbackLogs}
+              vocabCards={vocabCards}
+              onClearVocab={clearVocab}
+              onDeleteVocabCard={deleteVocabCard}
+              error={error}
+              onClearError={clearError}
+              notice={notice}
+              onClearNotice={clearNotice}
+              hasReportAvailable={hasReportAvailable}
+              onOpenReport={() => {
+                if (stats.durationSeconds > 0 || transcript.length > 0 || report !== null) {
+                  setShowSummary(true);
+                } else if (historyEntries.length > 0) {
+                  openHistoricalReport(historyEntries[0]);
+                }
+              }}
+              onStartVoice={handleStartVoice}
+              onStartTextChat={handleStartTextChat}
+              onSendText={handleSendText}
+              onEndSession={endSession}
             />
-
-            {/* Desktop Inline Controls (hidden on mobile where thumb-zone bottom bar takes over) */}
-            <div className="hidden lg:flex mt-2 items-center gap-2 flex-wrap justify-center">
-              {!isConnected && phase !== 'connecting' ? (
-                <>
-                  <button
-                    onClick={handleStart}
-                    className="min-h-[48px] flex items-center gap-2 px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm shadow-xl shadow-indigo-600/30 transition active:scale-95"
-                  >
-                    <Mic className="w-4 h-4" />
-                    {t('actions.start')}
-                  </button>
-                  <button
-                    onClick={handleStartTextChat}
-                    className="min-h-[48px] flex items-center gap-2 px-4 py-3 rounded-2xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 font-semibold text-xs transition"
-                    title={t('actions.textChatTitle')}
-                  >
-                    <MessageSquareText className="w-4 h-4 text-violet-400" />
-                    {t('actions.textChat')}
-                  </button>
-                  <button
-                    onClick={() => setShowPhraseBooster((v) => !v)}
-                    className="min-h-[48px] flex items-center gap-1.5 px-3.5 py-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold text-xs transition"
-                  >
-                    <Lightbulb className="w-4 h-4 text-amber-400" />
-                    {t('actions.phraseBank')}
-                  </button>
-                  {hasReportAvailable && (
-                    <button
-                      onClick={() => {
-                        if (stats.durationSeconds > 0 || transcript.length > 0 || report !== null) {
-                          setShowSummary(true);
-                        } else if (historyEntries.length > 0) {
-                          openHistoricalReport(historyEntries[0]);
-                        }
-                      }}
-                      className="min-h-[48px] flex items-center gap-2 px-4 py-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-semibold text-xs transition"
-                    >
-                      <BarChart3 className="w-4 h-4 text-emerald-400" />
-                      {t('actions.viewReport')}
-                    </button>
-                  )}
-                </>
-              ) : phase === 'connecting' ? (
-                <button
-                  disabled
-                  className="min-h-[48px] flex items-center gap-2.5 px-6 py-3 rounded-2xl bg-indigo-600/50 text-white/80 font-semibold text-sm cursor-wait"
-                >
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  {t('actions.connecting')}
-                </button>
-              ) : (
-                <>
-                  {sessionMode === 'voice' && (
-                    <>
-                      <button
-                        onClick={toggleMute}
-                        className={`min-h-[48px] flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl font-semibold text-xs border transition ${
-                          isMuted
-                            ? 'bg-rose-500/20 text-rose-200 border-rose-500/40'
-                            : 'bg-surface hover:bg-slate-800 text-slate-200 border-slate-700'
-                        }`}
-                      >
-                        {isMuted ? <MicOff className="w-4 h-4 text-rose-400" /> : <Mic className="w-4 h-4 text-emerald-400" />}
-                        {isMuted ? t('actions.unmute') : t('actions.mute')}
-                      </button>
-                      <button
-                        onClick={togglePause}
-                        className={`min-h-[48px] flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl font-semibold text-xs border transition ${
-                          isPaused
-                            ? 'bg-amber-500/25 text-amber-200 border-amber-500/50'
-                            : 'bg-surface hover:bg-slate-800 text-slate-200 border-slate-700'
-                        }`}
-                      >
-                        {isPaused ? <Play className="w-4 h-4 text-amber-300" /> : <Pause className="w-4 h-4 text-slate-300" />}
-                        {isPaused ? t('actions.resume') : t('actions.pause')}
-                      </button>
-                    </>
-                  )}
-                  <button
-                    onClick={() => setShowQuickHint((v) => !v)}
-                    className={`min-h-[48px] flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl font-semibold text-xs border transition ${
-                      showQuickHint
-                        ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/60'
-                        : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
-                    }`}
-                  >
-                    <Sparkles className="w-4 h-4 text-emerald-400" />
-                    {t('actions.quickHint')}
-                  </button>
-                  <button
-                    onClick={() => setShowPhraseBooster((v) => !v)}
-                    className="min-h-[48px] flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 font-semibold text-xs transition"
-                  >
-                    <Lightbulb className="w-4 h-4 text-amber-400" />
-                    {t('actions.phraseBank')}
-                  </button>
-                  <button
-                    onClick={endSession}
-                    className="min-h-[48px] flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm shadow-xl shadow-rose-600/30 transition"
-                  >
-                    <PhoneOff className="w-4 h-4" />
-                    {t('actions.end')}
-                  </button>
-                </>
-              )}
-            </div>
-
-            {pwaInstallHint && (
-              <button
-                onClick={() => setPwaInstallHint(null)}
-                className="mt-3 flex items-center gap-2 text-xs text-indigo-200 bg-indigo-500/15 border border-indigo-500/35 px-3 py-2 rounded-xl max-w-md text-start"
-              >
-                <Download className="w-4 h-4 text-indigo-400 shrink-0" />
-                <span>{pwaInstallHint}</span>
-              </button>
-            )}
-
-            {error && (
-              <button
-                onClick={clearError}
-                className="mt-3 flex items-start gap-2 text-xs text-rose-200 bg-rose-500/15 border border-rose-500/40 px-3.5 py-2.5 rounded-xl hover:bg-rose-500/20 transition max-w-md text-start leading-relaxed"
-                title={t('dismiss')}
-              >
-                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </button>
-            )}
-
-            {notice && !error && (
-              <button
-                onClick={clearNotice}
-                className="mt-3 flex items-start gap-2 text-xs text-emerald-200 bg-emerald-500/15 border border-emerald-500/35 px-3.5 py-2 rounded-xl hover:bg-emerald-500/20 transition max-w-md text-start leading-relaxed"
-                title={t('dismiss')}
-              >
-                <Info className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>{notice}</span>
-              </button>
-            )}
-
-            <p className="text-xs text-slate-400 mt-2.5 text-center px-2">
-              {isConnected ? t('caption.live') : t('caption.idle')}
-            </p>
-          </div>
-
-          {/* Desktop Right: Vocab Flashcards */}
-          <div className="hidden lg:block lg:w-1/3 h-96">
-            <VocabCardList cards={vocabCards} onClear={clearVocab} onDeleteCard={deleteVocabCard} />
-          </div>
-        </div>
-
-        {/* MOBILE COLLAPSIBLE TABBED SHEET (Transcript | Corrections | Flashcards) */}
-        <div className="w-full lg:hidden bg-surface/90 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
-          <div className="flex items-center justify-between gap-1 p-1.5 border-b border-slate-800/80">
-            <div className="flex items-center gap-1 flex-1 min-w-0">
-              {(
-                [
-                  { id: 'transcript', label: `${t('mobile.tabTranscript')} (${transcript.length})` },
-                  { id: 'corrections', label: `${t('mobile.tabCorrections')} (${feedbackLogs.length})` },
-                  { id: 'vocab', label: `${t('mobile.tabVocab')} (${vocabCards.length})` },
-                ] as { id: MobileSheetTab; label: string }[]
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setMobileTab(tab.id);
-                    setMobileSheetExpanded(true);
-                  }}
-                  className={`min-h-[40px] flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold truncate transition ${
-                    mobileTab === tab.id && mobileSheetExpanded
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800/70'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => setMobileSheetExpanded((v) => !v)}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0"
-              aria-label={mobileSheetExpanded ? t('mobile.collapseSheet') : t('mobile.expandSheet')}
-            >
-              {mobileSheetExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-            </button>
-          </div>
-
-          {mobileSheetExpanded && (
-            <div className="p-2">
-              {mobileTab === 'transcript' && (
-                <TranscriptPanel
-                  entries={transcript}
-                  sessionSeconds={sessionSeconds}
-                  onShadowSentence={handleShadowFromTranscript}
-                  onSendText={handleSendText}
-                  isConnected={isConnected}
-                  isConnecting={phase === 'connecting'}
-                  sessionMode={sessionMode}
-                />
-              )}
-              {mobileTab === 'corrections' && <LiveFeedbackPanel logs={feedbackLogs} compact />}
-              {mobileTab === 'vocab' && (
-                <VocabCardList cards={vocabCards} onClear={clearVocab} onDeleteCard={deleteVocabCard} />
-              )}
-            </div>
           )}
-        </div>
 
-        {/* DESKTOP TRANSCRIPT PANEL */}
-        <div className="hidden lg:block w-full">
-          <TranscriptPanel
-            entries={transcript}
-            sessionSeconds={sessionSeconds}
-            onShadowSentence={handleShadowFromTranscript}
-            onSendText={handleSendText}
-            isConnected={isConnected}
-            isConnecting={phase === 'connecting'}
-            sessionMode={sessionMode}
-          />
-        </div>
-      </main>
+          {activeTab === 'journey' && (
+            <JourneyTab
+              roadmap={roadmap}
+              gamification={gamification}
+              streakDays={effectiveStreak}
+              onStartTask={(task) => handleLaunchRoadmapTask(task)}
+              onOpenRoadmapCreator={() => setIsRoadmapOpen(true)}
+              onStartReassessment={() => {
+                setIsReassessmentMode(true);
+                setIsPlacementOpen(true);
+              }}
+            />
+          )}
 
-      {/* DESKTOP FOOTER */}
-      <footer className="hidden lg:block text-center text-xs text-slate-500 pt-4 border-t border-slate-800/80">
-        {t('footer')}
-      </footer>
+          {activeTab === 'progress' && (
+            <ProgressTab
+              cefr={currentLevelInfo.cefr}
+              overallScore={currentLevelInfo.overallScore}
+              skills={currentLevelInfo.skills}
+              hasData={currentLevelInfo.hasData}
+              timeline={progressTimeline}
+              recurringMistakes={recurringMistakes}
+              metrics={studyMetrics}
+              totalActiveMinutes={totalActiveMinutes}
+              placements={placements}
+              roadmap={roadmap}
+              history={historyEntries}
+              vocabCards={vocabCards}
+              onClearVocab={clearVocab}
+              onDeleteVocabCard={deleteVocabCard}
+              providerSettings={settings}
+              speechAnalyses={speechAnalyses}
+              onAnalysisComplete={handleAnalysisComplete}
+              onSelectHistoryEntry={(entry) => openHistoricalReport(entry)}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              onOpenPlacement={() => {
+                setIsReassessmentMode(placements.length > 0);
+                setIsPlacementOpen(true);
+              }}
+              onOpenHistory={() => setIsHistoryOpen(true)}
+            />
+          )}
+        </main>
 
-      {/* MOBILE THUMB-ZONE FIXED BOTTOM ACTION BAR (min 48x48px touch targets + safe-area-inset-bottom) */}
-      <nav
-        aria-label="Mobile Session Controls"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur-md border-t border-slate-800/90 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-      >
-        {!isConnected && phase !== 'connecting' ? (
-          <div className="flex items-center gap-2 max-w-md mx-auto">
-            <button
-              onClick={handleStart}
-              className="min-h-[50px] flex-1 flex items-center justify-center gap-2 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition"
-            >
-              <Mic className="w-5 h-5" />
-              <span>{t('actions.start')}</span>
-            </button>
-            <button
-              onClick={handleStartTextChat}
-              className="min-h-[50px] min-w-[50px] flex flex-col items-center justify-center px-3 rounded-2xl bg-violet-600/20 border border-violet-500/40 text-violet-200 text-[10px] font-semibold transition"
-              title={t('actions.textChat')}
-            >
-              <MessageSquareText className="w-4 h-4 text-violet-400" />
-              <span className="mt-0.5">{t('actions.textChat')}</span>
-            </button>
-            <button
-              onClick={() => setShowPhraseBooster((v) => !v)}
-              className={`min-h-[50px] min-w-[50px] flex flex-col items-center justify-center px-3 rounded-2xl border text-[10px] font-semibold transition ${
-                showPhraseBooster
-                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                  : 'bg-surface border-slate-800 text-slate-300'
-              }`}
-            >
-              <Lightbulb className="w-4 h-4 text-amber-400" />
-              <span className="mt-0.5">{t('actions.phraseBank')}</span>
-            </button>
-            {hasReportAvailable && (
-              <button
-                onClick={() => {
-                  if (stats.durationSeconds > 0 || transcript.length > 0 || report !== null) {
-                    setShowSummary(true);
-                  } else if (historyEntries.length > 0) {
-                    openHistoricalReport(historyEntries[0]);
-                  }
-                }}
-                className="min-h-[50px] min-w-[50px] flex flex-col items-center justify-center px-3 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold transition"
-              >
-                <BarChart3 className="w-4 h-4 text-emerald-400" />
-                <span className="mt-0.5">{isVi ? 'Báo cáo' : 'Report'}</span>
-              </button>
-            )}
-          </div>
-        ) : phase === 'connecting' ? (
-          <div className="max-w-md mx-auto">
-            <button
-              disabled
-              className="min-h-[50px] w-full flex items-center justify-center gap-2 rounded-2xl bg-indigo-600/50 text-white font-semibold text-sm cursor-wait"
-            >
-              <Loader2 className="w-5 h-5 animate-spin" />
-              <span>{t('actions.connecting')}</span>
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-5 gap-1.5 max-w-md mx-auto">
-            <button
-              onClick={toggleMute}
-              disabled={sessionMode === 'text'}
-              className={`min-h-[50px] flex flex-col items-center justify-center rounded-2xl border text-[10px] font-semibold transition disabled:opacity-40 ${
-                isMuted
-                  ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
-                  : 'bg-surface border-slate-700 text-slate-200'
-              }`}
-            >
-              {isMuted ? <MicOff className="w-4 h-4 text-rose-400" /> : <Mic className="w-4 h-4 text-emerald-400" />}
-              <span className="mt-0.5">{isMuted ? t('actions.unmute') : t('actions.mute')}</span>
-            </button>
-
-            <button
-              onClick={togglePause}
-              disabled={sessionMode === 'text'}
-              className={`min-h-[50px] flex flex-col items-center justify-center rounded-2xl border text-[10px] font-semibold transition disabled:opacity-40 ${
-                isPaused
-                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                  : 'bg-surface border-slate-700 text-slate-200'
-              }`}
-            >
-              {isPaused ? <Play className="w-4 h-4 text-amber-300" /> : <Pause className="w-4 h-4 text-slate-300" />}
-              <span className="mt-0.5">{isPaused ? t('actions.resume') : t('actions.pause')}</span>
-            </button>
-
-            <button
-              onClick={() => setShowQuickHint((v) => !v)}
-              className={`min-h-[50px] flex flex-col items-center justify-center rounded-2xl border text-[10px] font-semibold transition ${
-                showQuickHint
-                  ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                  : 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
-              }`}
-            >
-              <Sparkles className="w-4 h-4 text-emerald-400" />
-              <span className="mt-0.5">{isVi ? 'Bí ý' : 'Hint'}</span>
-            </button>
-
-            <button
-              onClick={() => setShowPhraseBooster((v) => !v)}
-              className={`min-h-[50px] flex flex-col items-center justify-center rounded-2xl border text-[10px] font-semibold transition ${
-                showPhraseBooster
-                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                  : 'bg-surface border-slate-700 text-amber-200'
-              }`}
-            >
-              <Lightbulb className="w-4 h-4 text-amber-400" />
-              <span className="mt-0.5">{t('actions.phraseBank')}</span>
-            </button>
-
-            <button
-              onClick={endSession}
-              className="min-h-[50px] flex flex-col items-center justify-center rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold shadow-lg shadow-rose-600/30 transition"
-            >
-              <PhoneOff className="w-4 h-4" />
-              <span className="mt-0.5">{t('actions.end')}</span>
-            </button>
-          </div>
-        )}
-      </nav>
+        {/* DESKTOP FOOTER */}
+        <footer className="hidden lg:block text-center text-xs text-inkMuted pt-4 border-t border-line">
+          {t('footer')}
+        </footer>
+      </div>
 
       {/* MODALS */}
+      <OnboardingModal
+        isOpen={isOnboardingOpen}
+        initialProfile={onboarding}
+        onClose={() => setIsOnboardingOpen(false)}
+        onComplete={handleCompleteOnboarding}
+      />
+
+      <AuthModal
+        isOpen={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        authUser={authUser}
+        pendingGuestMerge={pendingGuestMerge}
+        syncStatus={syncStatus}
+        onConfirmMergeGuestToCloud={handleConfirmMergeGuestToCloud}
+        onSkipGuestMerge={handleSkipGuestMerge}
+        onForceSyncNow={handleForceSyncNow}
+      />
+
+      <PlacementModal
+        isOpen={isPlacementOpen}
+        onClose={() => setIsPlacementOpen(false)}
+        onSkipForLater={() => {
+          savePlacementSkipped(true);
+        }}
+        provider={reportProvider}
+        isReassessment={isReassessmentMode}
+        existingReport={!isReassessmentMode ? placements[0] || null : null}
+        tutorName={onboarding.tutorName}
+        onComplete={handlePlacementComplete}
+        onRecordActiveSeconds={recordActiveSeconds}
+        onOpenRoadmapCreator={() => {
+          setIsPlacementOpen(false);
+          setIsRoadmapOpen(true);
+        }}
+      />
+
+      <RoadmapModal
+        isOpen={isRoadmapOpen}
+        onClose={() => setIsRoadmapOpen(false)}
+        roadmap={roadmap}
+        latestPlacement={placements[0] || null}
+        recurringMistakes={recurringMistakes}
+        provider={reportProvider}
+        defaultDailyMinutes={dailyGoalMinutes}
+        onSaveRoadmap={(nextMap, nextDaily) => {
+          setRoadmap(nextMap);
+          saveRoadmap(nextMap);
+          setDailyGoalMinutes(nextDaily);
+          saveDailyGoalMinutes(nextDaily);
+        }}
+        onLaunchTask={(task) => handleLaunchRoadmapTask(task)}
+        onToggleTask={handleToggleRoadmapTask}
+      />
+
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -1061,8 +1304,16 @@ export default function App() {
         onSelectVoice={setVoice}
         onOpenFreeKeyGuide={() => setIsKeyGuideOpen(true)}
         onWipeAllData={handleWipeAllData}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
+        isStandalone={isStandalone}
+        onInstallPwa={handleInstallPwa}
         initialPresetId={quickPresetId}
         onConsumeInitialPreset={() => setQuickPresetId(null)}
+        themeMode={themeMode}
+        onToggleTheme={handleToggleTheme}
+        onOpenAuth={() => setIsAuthOpen(true)}
+        onOpenOnboarding={() => setIsOnboardingOpen(true)}
       />
 
       <FreeKeyGuideModal

@@ -883,6 +883,8 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     setVocabCards((prev) => prev.filter((c) => c.id !== id));
   }, []);
   const clearHistory = useCallback(() => setHistoryEntries([]), []);
+  const replaceVocabCards = useCallback((cards: VocabCard[]) => setVocabCards(cards), []);
+  const replaceHistoryEntries = useCallback((entries: SessionHistoryEntry[]) => setHistoryEntries(entries), []);
 
   const openHistoricalReport = useCallback((entry: SessionHistoryEntry) => {
     activeRoleRef.current = entry.role;
@@ -947,8 +949,10 @@ export function useGeminiLive(settings: ProviderSettings, onSettingsChange: (nex
     addFlashcard,
     clearVocab,
     deleteVocabCard,
+    replaceVocabCards,
     historyEntries,
     clearHistory,
+    replaceHistoryEntries,
     openHistoricalReport,
     feedbackLogs,
     transcript,

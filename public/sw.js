@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speakai-coach-pwa-v3';
+const CACHE_NAME = 'speakai-coach-pwa-v5';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -52,10 +52,10 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Strictly NEVER cache API requests, WebSockets, or external AI endpoints
+  // Strictly NEVER cache API requests, Firebase Auth/Firestore, WebSockets, or external AI endpoints
   if (
     url.origin !== self.location.origin ||
-    /googleapis\.com|openai\.com|groq\.com|openrouter\.ai|cerebras\.ai|azure\.com|deepseek\.com/i.test(url.hostname) ||
+    /googleapis\.com|firebaseapp\.com|firebaseio\.com|gstatic\.com|openai\.com|groq\.com|openrouter\.ai|cerebras\.ai|azure\.com|deepseek\.com/i.test(url.hostname) ||
     url.pathname.includes('/v1/') ||
     url.pathname.includes('/v1beta') ||
     url.pathname.includes('/api/')

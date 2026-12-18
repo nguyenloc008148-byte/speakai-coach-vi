@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { CoachRole, Provider, ProviderKind, ProviderSettings } from '../types';
+import { CoachRole, Provider, ProviderKind, ProviderSettings, ThemeMode } from '../types';
+import { isFirebaseConfigured } from '../services/firebase';
 import {
   X,
   UserCheck,
@@ -17,6 +18,8 @@ import {
   EyeOff,
   ShieldAlert,
   RotateCcw,
+  Download,
+  Upload,
 } from 'lucide-react';
 import {
   KIND_DEFAULTS,
@@ -51,8 +54,16 @@ interface Props {
   onSelectVoice: (voice: string) => void;
   onOpenFreeKeyGuide?: () => void;
   onWipeAllData?: () => void;
+  onExportBackup?: (includeApiKeys: boolean) => void;
+  onImportBackup?: (rawJson: string) => { ok: boolean; message: string };
+  isStandalone?: boolean;
+  onInstallPwa?: () => void;
   initialPresetId?: string | null;
   onConsumeInitialPreset?: () => void;
+  themeMode?: ThemeMode;
+  onToggleTheme?: (mode: ThemeMode) => void;
+  onOpenAuth?: () => void;
+  onOpenOnboarding?: () => void;
 }
 
 interface ProviderDraft {
@@ -127,14 +138,25 @@ export const SettingsModal: React.FC<Props> = ({
   onSelectVoice,
   onOpenFreeKeyGuide,
   onWipeAllData,
+  onExportBackup,
+  onImportBackup,
+  isStandalone = false,
+  onInstallPwa,
   initialPresetId,
   onConsumeInitialPreset,
+  themeMode = 'light',
+  onToggleTheme,
+  onOpenAuth,
+  onOpenOnboarding,
 }) => {
   const t = useT();
   const [lang] = useLang();
   const isVi = lang === 'vi';
   const [draft, setDraft] = useState<ProviderDraft | null>(null);
   const [showKeys, setShowKeys] = useState(false);
+  const [includeKeysInBackup, setIncludeKeysInBackup] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const backupInputRef = React.useRef<HTMLInputElement | null>(null);
   const [testingProviders, setTestingProviders] = useState<Record<string, boolean>>({});
   const [providerTestResults, setProviderTestResults] = useState<Record<string, ProviderTestResult>>({});
   const [testingDraftKeys, setTestingDraftKeys] = useState<Record<string, boolean>>({});
@@ -945,8 +967,191 @@ export const SettingsModal: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Privacy & Wipe All Data */}
-          <div className="border-t border-slate-800 pt-4 space-y-2.5">
+          {/* Backup & Restore + Privacy & Wipe All Data */}
+          <div className="border-t border-slate-800 pt-4 space-y-3">
+            {(onExportBackup || onImportBackup) && (
+              <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                <div className="text-xs font-bold text-slate-200">
+                  {isVi ? 'Sao lưu & Khôi phục dữ liệu (localStorage)' : 'Backup & Restore Local Data'}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  {isVi
+                    ? 'Xuất toàn bộ lịch sử buổi nói, từ vựng Flashcard, kết quả đánh giá CEFR và lộ trình học ra file JSON. Mặc định KHÔNG kèm API key để tránh lộ khóa.'
+                    : 'Export your history, flashcards, placement results, and roadmap as JSON. API keys are excluded by default for safety.'}
+                </p>
+                <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeKeysInBackup}
+                    onChange={(e) => setIncludeKeysInBackup(e.target.checked)}
+                    className="rounded border-slate-600"
+                  />
+                  <span>
+                    {isVi
+                      ? 'Bao gồm API key trong file sao lưu (chỉ bật nếu bạn lưu file ở nơi riêng tư)'
+                      : 'Include API keys in backup file (only if storing privately)'}
+                  </span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {onExportBackup && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportBackup(includeKeysInBackup);
+                        setBackupNotice({
+                          ok: true,
+                          text: isVi
+                            ? 'Đã tải xuống file sao lưu JSON.'
+                            : 'Backup JSON downloaded.',
+                        });
+                      }}
+                      className="min-h-[42px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-indigo-200 font-semibold text-xs transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{isVi ? 'Xuất sao lưu (JSON)' : 'Export JSON'}</span>
+                    </button>
+                  )}
+                  {onImportBackup && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => backupInputRef.current?.click()}
+                        className="min-h-[42px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 font-semibold text-xs transition"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{isVi ? 'Khôi phục (JSON)' : 'Restore JSON'}</span>
+                      </button>
+                      <input
+                        ref={backupInputRef}
+                        type="file"
+                        accept="application/json,.json"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const res = onImportBackup(String(reader.result || ''));
+                            setBackupNotice({ ok: res.ok, text: res.message });
+                          };
+                          reader.readAsText(file);
+                        }}
+                      />
+                    </>
+                  )}
+                </div>
+                {backupNotice && (
+                  <div
+                    className={`text-[11px] px-2.5 py-1.5 rounded-lg border ${
+                      backupNotice.ok
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                        : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                    }`}
+                  >
+                    {backupNotice.text}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Theme Mode & Firebase Cloud Sync Quick Card */}
+            {onToggleTheme && (
+              <div className="bg-cardMuted border border-line rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-extrabold text-ink">
+                      {isVi ? 'Chế độ hiển thị (Theme)' : 'Display Theme'}
+                    </div>
+                    <div className="text-[11px] text-inkMuted">
+                      {isVi ? 'Mặc định Sáng chuẩn Fluently — có Tối dịu mắt' : 'Fresh Fluently Light default + Eye-friendly Dark'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-card border border-line p-1 rounded-xl text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => onToggleTheme('light')}
+                      className={`px-2.5 py-1 rounded-lg transition ${
+                        themeMode === 'light' ? 'bg-brand text-white' : 'text-inkMuted'
+                      }`}
+                    >
+                      ☀️ {isVi ? 'Sáng' : 'Light'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleTheme('dark')}
+                      className={`px-2.5 py-1 rounded-lg transition ${
+                        themeMode === 'dark' ? 'bg-brand text-white' : 'text-inkMuted'
+                      }`}
+                    >
+                      🌙 {isVi ? 'Tối' : 'Dark'}
+                    </button>
+                  </div>
+                </div>
+                {onOpenOnboarding && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenOnboarding();
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-card hover:bg-brand-soft border border-line text-brand text-xs font-bold transition"
+                  >
+                    ✨ {isVi ? 'Chỉnh lại khảo sát Onboarding & Gia sư AI' : 'Re-run Onboarding & Tutor Setup'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="bg-cardMuted border border-line rounded-2xl p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-ink">
+                  ☁️ {isVi ? 'Đồng bộ lịch sử Cloud (Firebase Spark miễn phí)' : 'Cloud History Sync (Free Firebase Spark)'}
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    isFirebaseConfigured()
+                      ? 'bg-mint-soft text-emerald-700 dark:text-emerald-300'
+                      : 'bg-sun-soft text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  {isFirebaseConfigured() ? (isVi ? 'Đã sẵn sàng' : 'Configured') : 'Guest Mode'}
+                </span>
+              </div>
+              <p className="text-[11px] text-inkMuted leading-relaxed">
+                {isFirebaseConfigured()
+                  ? isVi
+                    ? 'Firebase đã sẵn sàng. Đăng nhập Google/Email để đồng bộ lộ trình, chuỗi ngày & thẻ từ (API Key không bao giờ lên Cloud).'
+                    : 'Firebase is active. Sign in with Google/Email to sync progress (API keys stay local).'
+                  : isVi
+                  ? 'Chưa có biến VITE_FIREBASE_* — app đang chạy Guest Mode hoàn chỉnh. Để bật đồng bộ Cloud, tạo project Firebase miễn phí (Auth + Firestore) rồi dán 6 biến VITE_FIREBASE_* vào Vercel Environment Variables.'
+                  : 'No VITE_FIREBASE_* env vars detected — running in full Guest Mode. Add 6 VITE_FIREBASE_* vars in Vercel to enable Cloud sync.'}
+              </p>
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAuth();
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-brand-soft hover:bg-brand/15 text-brand text-xs font-extrabold transition"
+                >
+                  {isVi ? 'Mở Tài khoản & Đồng bộ Cloud' : 'Open Account & Cloud Sync'}
+                </button>
+              )}
+            </div>
+
+            {!isStandalone && onInstallPwa && (
+              <button
+                type="button"
+                onClick={onInstallPwa}
+                className="min-h-[44px] w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-200 font-semibold text-xs transition"
+              >
+                <Download className="w-4 h-4 text-indigo-400" />
+                <span>{isVi ? 'Cài App SpeakAI Coach lên điện thoại (PWA)' : 'Install SpeakAI Coach App (PWA)'}</span>
+              </button>
+            )}
+
             <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex items-start gap-2.5">
               <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <div className="space-y-1">

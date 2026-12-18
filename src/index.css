@@ -2,6 +2,38 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg-canvas: #F6F8FB;
+  --bg-card: #FFFFFF;
+  --bg-card-muted: #F1F5F9;
+  --border-line: #E6EBF2;
+  --text-ink: #0F172A;
+  --text-body: #334155;
+  --text-muted: #64748B;
+  --brand-soft: #EAF2FF;
+  --streak-soft: #FFF1EB;
+  --mint-soft: #ECFDF5;
+  --sun-soft: #FFFBEB;
+  --coral-soft: #FFF1F2;
+  color-scheme: light;
+}
+
+html.dark {
+  --bg-canvas: #0F141E;
+  --bg-card: #161D2B;
+  --bg-card-muted: #1E2738;
+  --border-line: #273247;
+  --text-ink: #F8FAFC;
+  --text-body: #CBD5E1;
+  --text-muted: #94A3B8;
+  --brand-soft: rgba(0, 102, 255, 0.16);
+  --streak-soft: rgba(255, 107, 53, 0.16);
+  --mint-soft: rgba(16, 185, 129, 0.16);
+  --sun-soft: rgba(245, 158, 11, 0.16);
+  --coral-soft: rgba(244, 63, 94, 0.16);
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
@@ -12,11 +44,42 @@ body,
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  font-family: 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-ink);
   -webkit-tap-highlight-color: transparent;
   padding-top: env(safe-area-inset-top);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+/* Fluently-inspired card & pill helpers */
+@layer components {
+  .fluently-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-line);
+    border-radius: 1.5rem;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+  }
+  .fluently-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-brand hover:bg-brand-hover text-white font-bold shadow-brand-soft transition-all active:scale-[0.97];
+  }
+  .fluently-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-card hover:bg-cardMuted border border-line text-ink font-semibold transition-all active:scale-[0.97];
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Call screen pastel backdrop */
+.fluently-call-bg {
+  background: linear-gradient(180deg, #F8FBFF 0%, #EEF5FF 100%);
+}
+html.dark .fluently-call-bg {
+  background: linear-gradient(180deg, #131B2A 0%, #0F172A 100%);
 }
 
 /* Lightweight GPU-friendly audio waveform bars */
@@ -44,16 +107,30 @@ body {
 }
 
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #CBD5E1;
   border-radius: 9999px;
 }
+html.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #94A3B8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

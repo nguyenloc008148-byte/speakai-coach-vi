@@ -105,6 +105,7 @@ export interface SessionReport {
 
 export interface SessionStats {
   durationSeconds: number;
+  activeSpeakingSeconds?: number;
   wordsRecordedCount: number;
   correctionsCount: number;
   estimatedBandScore: number;
@@ -143,6 +144,7 @@ export interface SessionHistoryEntry {
   role: CoachRole;
   topicTitle?: string;
   durationSeconds: number;
+  activeSpeakingSeconds?: number;
   wordsRecordedCount: number;
   correctionsCount: number;
   overallBand: number;
@@ -151,4 +153,205 @@ export interface SessionHistoryEntry {
   transcript?: TranscriptEntry[];
   feedbackLogs?: FeedbackLog[];
   vocabCards?: VocabCard[];
+}
+
+export type AppTab = 'home' | 'practice' | 'journey' | 'progress';
+
+export type ThemeMode = 'light' | 'dark';
+
+export type SupportLevel = 'basic' | 'intermediate' | 'advanced';
+
+export interface OnboardingProfile {
+  completed: boolean;
+  goals: string[];
+  roleOrIndustry: string;
+  interests: string[];
+  customInterest: string;
+  confidenceLevel: 1 | 2 | 3 | 4 | 5;
+  biggestBlocker: string;
+  dailyGoalMinutes: DailyGoalMinutes;
+  roadmapMonths: RoadmapDurationMonths;
+  tutorName: string;
+  tutorGender: 'female' | 'male';
+  speechSpeed: SpeechSpeed;
+  correctionStyle: 'gentle_end_of_turn' | 'end_of_session_summary';
+  updatedAtIso: string;
+}
+
+export interface GamificationState {
+  xp: number;
+  activeSecondsByDate: Record<string, number>;
+  streakFreezes: number;
+  frozenDates: string[];
+  lastFreezeAwardMilestone: number;
+  dailyQuestsDate: string;
+  dailyRetryDrillsCount: number;
+  dailyMiniGameOrFlashcardCount: number;
+  claimedQuestIds: string[];
+  unlockedAchievementIds: string[];
+  totalRetryDrills: number;
+  totalMiniGames: number;
+}
+
+export interface AuthUserProfile {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+  isGuest: boolean;
+}
+
+export type CefrLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+
+export type CoreSkillKey =
+  | 'pronunciation'
+  | 'fluency'
+  | 'grammar'
+  | 'vocabulary'
+  | 'speed'
+  | 'coherence';
+
+export type SkillScoreMap = Record<CoreSkillKey, number>;
+
+export interface PlacementExampleError {
+  category: 'grammar' | 'vocabulary' | 'pronunciation' | 'fluency';
+  title: string;
+  userQuote: string;
+  betterVersion: string;
+  explanationVi: string;
+}
+
+export interface PlacementReport {
+  id: string;
+  dateIso: string;
+  cefrLevel: CefrLevel;
+  overallScore: number; // 0..100
+  estimatedWpm: number;
+  skills: SkillScoreMap;
+  topStrengths: string[];
+  topWeaknesses: PlacementExampleError[];
+  summaryVi: string;
+  summaryEn: string;
+  source: 'ai' | 'heuristic';
+  isReassessment?: boolean;
+  vocabDistribution?: Record<CefrLevel, number>;
+  nextLevelGapPct?: number;
+  fillerWordsCount?: number;
+}
+
+export type RoadmapDurationMonths = 1 | 2 | 3;
+export type DailyGoalMinutes = 5 | 10 | 15 | 20 | 30;
+export type FocusGoalId =
+  | 'daily_comm'
+  | 'workplace'
+  | 'job_interview'
+  | 'ielts'
+  | 'pronunciation_fillers';
+
+export type RoadmapTaskAction =
+  | 'voice_session'
+  | 'shadowing'
+  | 'pronunciation'
+  | 'flashcards'
+  | 'speech_analyzer'
+  | 'reassessment';
+
+export interface RoadmapTask {
+  id: string;
+  titleVi: string;
+  titleEn: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  minutes: number;
+  action: RoadmapTaskAction;
+  role?: CoachRole;
+  topicId?: string;
+  skillTags: CoreSkillKey[];
+  completed: boolean;
+  completedAtIso?: string;
+}
+
+export interface RoadmapDay {
+  dayNumber: number; // 1..28 / 56 / 84
+  weekNumber: number; // 1..4 / 8 / 12
+  dayOfWeek: number; // 1..7
+  themeVi: string;
+  themeEn: string;
+  isWeeklyReview?: boolean;
+  isMilestoneReassessment?: boolean;
+  tasks: RoadmapTask[];
+}
+
+export interface RoadmapPhase {
+  phaseIndex: number;
+  titleVi: string;
+  titleEn: string;
+  goalVi: string;
+  goalEn: string;
+  startWeek: number;
+  endWeek: number;
+}
+
+export interface LearningRoadmap {
+  id: string;
+  createdAtIso: string;
+  updatedAtIso: string;
+  durationMonths: RoadmapDurationMonths;
+  totalWeeks: number;
+  dailyMinutes: DailyGoalMinutes;
+  focusGoals: FocusGoalId[];
+  startCefr: CefrLevel;
+  targetCefr: CefrLevel;
+  prioritySkills: CoreSkillKey[];
+  adaptiveFocusNotes: string[];
+  phases: RoadmapPhase[];
+  days: RoadmapDay[];
+  aiRefined?: boolean;
+}
+
+export interface SpeechRewriteItem {
+  id: string;
+  userSpoke: string;
+  betterNatural: string;
+  explanationVi: string;
+  category: 'grammar' | 'vocabulary' | 'pronunciation' | 'fluency';
+}
+
+export interface SpeechAnalysisEntry {
+  id: string;
+  dateIso: string;
+  source: 'recording' | 'upload';
+  fileName?: string;
+  durationSeconds: number;
+  transcript: string;
+  wpm: number;
+  fillerCount: number;
+  fillerDensityPct: number;
+  topFillers: string[];
+  recurringWeaknesses: string[];
+  rewrites: SpeechRewriteItem[];
+  skills: SkillScoreMap;
+  overallScore: number;
+  cefrLevel: CefrLevel;
+  summaryVi: string;
+}
+
+export interface RecurringMistakeSummary {
+  id: string;
+  category: 'grammar' | 'vocabulary' | 'pronunciation' | 'fluency';
+  pattern: string;
+  count: number;
+  latestExample: string;
+  betterVersion: string;
+  explanation: string;
+}
+
+export interface ProgressTimelinePoint {
+  id: string;
+  dateIso: string;
+  label: string;
+  source: 'session' | 'placement' | 'analyzer';
+  overallScore: number;
+  cefrLevel: CefrLevel;
+  skills: SkillScoreMap;
 }

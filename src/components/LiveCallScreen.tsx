@@ -14,9 +14,11 @@ import {
   CallAssistSuggestion,
   CallAssistVocabItem,
   CallAssistWordUpgrade,
+  VietnameseBridgeResult,
   WordLookupResult,
   fetchCallAssist,
   lookupWordInContext,
+  translateVietnameseIntentToEnglish,
 } from '../services/call-assist';
 import {
   SpeakingControlMode,
@@ -46,6 +48,8 @@ import {
   RotateCw,
   Star,
   Sparkles,
+  Send,
+  MessageSquarePlus,
 } from 'lucide-react';
 
 interface Props {
@@ -479,6 +483,99 @@ export const LiveCallScreen: React.FC<Props> = React.memo(({
       subtitleScrollRef.current.scrollTop = subtitleScrollRef.current.scrollHeight;
     }
   }, [latestAi?.text, viTranslation]);
+
+  // Adaptive Scaffolding: gently nudge after 4.5s of user hesitation without auto-spoiling
+  const [hesitationNudge, setHesitationNudge] = useState(false);
+  useEffect(() => {
+    setHesitationNudge(false);
+    if (
+      !isOpen ||
+      phase !== 'connected' ||
+      isTalking ||
+      isProcessing ||
+      !latestAi?.done ||
+      suggestionsExpanded
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setHesitationNudge(true);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, phase, isTalking, isProcessing, latestAi?.id, latestAi?.done, suggestionsExpanded, latestUserText]);
+
+  // Code-Switching Bridge ("Nói tiếng Việt -> Câu Anh tự nhiên")
+  const [bridgeOpen, setBridgeOpen] = useState(false);
+  const [bridgeInput, setBridgeInput] = useState('');
+  const [bridgeLoading, setBridgeLoading] = useState(false);
+  const [bridgeResult, setBridgeResult] = useState<VietnameseBridgeResult | null>(null);
+  const [bridgeListeningVi, setBridgeListeningVi] = useState(false);
+  const bridgeRecRef = useRef<{ stop?: () => void } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setBridgeOpen(false);
+      setBridgeInput('');
+      setBridgeResult(null);
+      setBridgeListeningVi(false);
+      bridgeRecRef.current?.stop?.();
+    }
+  }, [isOpen]);
+
+  const handleSubmitBridge = useCallback(
+    async (overrideText?: string) => {
+      const text = (overrideText ?? bridgeInput).trim();
+      if (!text || bridgeLoading) return;
+      setBridgeLoading(true);
+      setBridgeResult(null);
+      const res = await translateVietnameseIntentToEnglish({
+        vietnameseText: text,
+        aiLastMessage: latestAi?.text || '',
+        role,
+        supportLevel,
+        provider: translationProvider,
+        fallbackProviders,
+      });
+      setBridgeResult(res);
+      setBridgeLoading(false);
+    },
+    [bridgeInput, bridgeLoading, latestAi?.text, role, supportLevel, translationProvider, fallbackProviders],
+  );
+
+  const handleVoiceInputVietnamese = useCallback(() => {
+    if (bridgeListeningVi) {
+      bridgeRecRef.current?.stop?.();
+      setBridgeListeningVi(false);
+      return;
+    }
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
+    if (!SpeechRec) return;
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'vi-VN';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      bridgeRecRef.current = rec;
+      setBridgeListeningVi(true);
+      rec.onresult = (ev: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => {
+        const spoken = ev?.results?.[0]?.[0]?.transcript?.trim() || '';
+        setBridgeListeningVi(false);
+        if (spoken) {
+          setBridgeInput(spoken);
+          void handleSubmitBridge(spoken);
+        }
+      };
+      rec.onerror = () => setBridgeListeningVi(false);
+      rec.onend = () => setBridgeListeningVi(false);
+      rec.start();
+    } catch {
+      setBridgeListeningVi(false);
+    }
+  }, [bridgeListeningVi, handleSubmitBridge]);
 
   // Sidecar 1-call JSON assist triggered on AI turnComplete (or retry), with zero hardcoded fallbacks
   const interestsKey = interests.join('|');
@@ -1323,28 +1420,57 @@ export const LiveCallScreen: React.FC<Props> = React.memo(({
           )}
         </main>
 
-        {/* ZONE 3: CONTEXTUAL SUGGESTION STRIP (FULL SENTENCES, NO TRUNCATION) */}
-        {phase !== 'connecting' && (assistLoading || assistSuggestions.length > 0 || assistError) && (
+        {/* ZONE 3: CONTEXTUAL SUGGESTION STRIP & VIETNAMESE BRIDGE (NO TRUNCATION) */}
+        {phase !== 'connecting' && (
           <section className="relative z-10 px-3.5 pb-2 pt-1 shrink-0 bg-[#F8FAFF] dark:bg-[#0B0D14]">
-            <div className="flex items-center justify-between mb-1.5">
-              <button
-                type="button"
-                onClick={() => setSuggestionsExpanded((v) => !v)}
-                aria-expanded={suggestionsExpanded}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-extrabold active:scale-95"
-              >
-                <Lightbulb className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {assistLoading
-                    ? 'Đang tạo gợi ý...'
-                    : `Gợi ý trả lời (${assistSuggestions.length})`}
-                </span>
-                {suggestionsExpanded ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronUp className="w-3.5 h-3.5" />
+            <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(assistLoading || assistSuggestions.length > 0 || assistError) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSuggestionsExpanded((v) => !v);
+                      setHesitationNudge(false);
+                    }}
+                    aria-expanded={suggestionsExpanded}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-extrabold active:scale-95 ${
+                      hesitationNudge
+                        ? 'bg-amber-400 text-slate-950 border-amber-500 shadow-sm'
+                        : 'bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                    }`}
+                  >
+                    <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {assistLoading
+                        ? 'Đang tạo gợi ý...'
+                        : hesitationNudge
+                          ? `Bí ý? Xem gợi ý (${assistSuggestions.length})`
+                          : `Gợi ý trả lời (${assistSuggestions.length})`}
+                    </span>
+                    {suggestionsExpanded ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    )}
+                  </button>
                 )}
-              </button>
+
+                {!isAssessment && (
+                  <button
+                    type="button"
+                    onClick={() => setBridgeOpen((v) => !v)}
+                    aria-expanded={bridgeOpen}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-extrabold active:scale-95 ${
+                      bridgeOpen
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-indigo-50 dark:bg-indigo-950/70 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300'
+                    }`}
+                  >
+                    <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Nói tiếng Việt</span>
+                  </button>
+                )}
+              </div>
 
               {assistError && (
                 <button
@@ -1357,6 +1483,101 @@ export const LiveCallScreen: React.FC<Props> = React.memo(({
                 </button>
               )}
             </div>
+
+            {/* CODE-SWITCHING BRIDGE PANEL (VI -> NATURAL EN) */}
+            {bridgeOpen && !isAssessment && (
+              <div className="mb-2 rounded-2xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 p-2.5 space-y-2 shadow-sm">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleSubmitBridge();
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={bridgeInput}
+                    onChange={(e) => setBridgeInput(e.target.value)}
+                    placeholder="Gõ hoặc bấm mic nói ý tiếng Việt..."
+                    className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleVoiceInputVietnamese}
+                    aria-label="Nói tiếng Việt bằng micro"
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border active:scale-95 ${
+                      bridgeListeningVi
+                        ? 'bg-rose-500 text-white border-rose-500'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <Mic className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={bridgeLoading || !bridgeInput.trim()}
+                    aria-label="Chuyển sang tiếng Anh"
+                    className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 disabled:opacity-50 active:scale-95"
+                  >
+                    {bridgeLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </form>
+
+                {bridgeResult && bridgeResult.source === 'error' && (
+                  <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                    {bridgeResult.error}
+                  </p>
+                )}
+
+                {bridgeResult && bridgeResult.source === 'api' && (
+                  <div className="space-y-1.5">
+                    {[
+                      { label: 'Dễ nói', text: bridgeResult.natural },
+                      { label: 'Tự nhiên / Native', text: bridgeResult.polished },
+                    ]
+                      .filter((item, i, arr) => item.text && (i === 0 || item.text !== arr[0].text))
+                      .map((item) => (
+                        <div
+                          key={item.label}
+                          className="rounded-xl bg-indigo-50/70 dark:bg-indigo-950/50 border border-indigo-100 dark:border-indigo-900 px-2.5 py-1.5 flex items-start justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+                              {item.label}
+                            </span>
+                            <p className="text-[13px] font-bold text-slate-900 dark:text-white leading-snug break-words">
+                              {item.text}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              unlockAudioSync();
+                              speakEnglishTTS(item.text, { rate: 0.92 });
+                            }}
+                            aria-label="Nghe câu tiếng Anh mẫu"
+                            className="w-7 h-7 rounded-full bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 flex items-center justify-center shrink-0 active:scale-95"
+                          >
+                            <Volume2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    {bridgeResult.keyPhrase && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Cụm từ đắt:{' '}
+                        <span className="font-extrabold text-indigo-700 dark:text-indigo-300">
+                          {bridgeResult.keyPhrase}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {suggestionsExpanded && (
               <div className="space-y-1.5 max-h-[196px] overflow-y-auto pr-0.5">

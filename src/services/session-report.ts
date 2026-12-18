@@ -8,6 +8,7 @@ import {
   Provider,
 } from '../types';
 import { cleanApiKey, isGoogleApiKey, normalizeBaseUrl } from './providers';
+import { callRoutedAI } from './model-router';
 
 export function heuristicBand(corrections: number, vocab: number): number {
   return Math.max(5.5, Math.min(8.5, 7.5 - corrections * 0.2 + vocab * 0.1));
@@ -256,15 +257,22 @@ async function callOpenAIChat(baseUrl: string, model: string, apiKey: string, pr
 export interface ReportResult {
   report: SessionReport;
   usedKeyIndex: number;
+  modelUsed?: string;
 }
 
 // Tries provider keys in rotation order starting from the active one;
-// advances past 401/429/5xx so a single exhausted key never blocks the report.
+// advances past 401/429/5xx and falls back through the 2-tier deep/fast model router
+// so a single exhausted key or rate-limited model never blocks the report.
 export async function generateSessionReport(
   provider: Provider,
   transcriptText: string,
   corrections: FeedbackLog[],
-  options?: { role?: CoachRole; interviewConfig?: InterviewConfig; lang?: 'vi' | 'en' },
+  options?: {
+    role?: CoachRole;
+    interviewConfig?: InterviewConfig;
+    lang?: 'vi' | 'en';
+    fallbackProviders?: Provider[];
+  },
 ): Promise<ReportResult> {
   const prompt = buildPrompt(transcriptText, corrections, options);
   const keys = provider.keys.length > 0 ? provider.keys : [''];
@@ -286,11 +294,36 @@ export async function generateSessionReport(
         : await callOpenAIChat(provider.baseUrl, model, key, prompt);
 
       if (!text) throw new Error('Report response was empty');
-      return { report: parseReport(text), usedKeyIndex: idx };
+      return { report: parseReport(text), usedKeyIndex: idx, modelUsed: model };
     } catch (err) {
       lastError = err;
       if (!isRetryable(err) || i === keys.length - 1) break;
       console.warn(`Report attempt with key #${idx + 1} failed, rotating to next key…`, err);
+    }
+  }
+
+  // Tiered fallback via model-router (tries deep -> fast models and fallback providers)
+  if (isRetryable(lastError) && provider.keys.length > 0) {
+    try {
+      const routed = await callRoutedAI({
+        tier: 'deep',
+        prompt,
+        systemInstruction: 'You are an IELTS & Job Interview Speaking Coach. Always answer with valid JSON only.',
+        provider,
+        fallbackProviders: options?.fallbackProviders,
+        expectJson: true,
+        temperature: 0.2,
+        timeoutMs: 35000,
+      });
+      if (routed.text) {
+        return {
+          report: parseReport(routed.text),
+          usedKeyIndex: routed.providerId === provider.id ? routed.usedKeyIndex : start,
+          modelUsed: routed.modelUsed,
+        };
+      }
+    } catch {
+      // fall through to original error
     }
   }
 

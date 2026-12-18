@@ -1,6 +1,7 @@
 import { CoachRole, Provider, SupportLevel } from '../types';
 import { cleanApiKey, isGoogleApiKey, normalizeBaseUrl } from './providers';
 import { sanitizeAiText } from '../utils/transcript-sanitizer';
+import { callRoutedAI } from './model-router';
 
 export interface CallAssistSuggestion {
   en: string;
@@ -604,5 +605,99 @@ export async function lookupWordInContext(options: {
   } finally {
     clearTimeout(timer);
     if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+export interface VietnameseBridgeResult {
+  natural: string;
+  polished: string;
+  keyPhrase?: string;
+  source: 'api' | 'error';
+  error?: string;
+}
+
+export function parseVietnameseBridgeResponse(rawText: string): VietnameseBridgeResult {
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) {
+    return { natural: '', polished: '', source: 'error', error: 'Không nhận được câu gợi ý.' };
+  }
+  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
+  const body = fence ? fence[1].trim() : trimmed;
+  const first = body.indexOf('{');
+  const last = body.lastIndexOf('}');
+  const jsonSlice = first !== -1 && last > first ? body.slice(first, last + 1) : body;
+
+  try {
+    const parsed = JSON.parse(jsonSlice) as {
+      natural?: unknown;
+      polished?: unknown;
+      keyPhrase?: unknown;
+    };
+    const natural = typeof parsed.natural === 'string' ? sanitizeAiText(parsed.natural) : '';
+    const polished = typeof parsed.polished === 'string' ? sanitizeAiText(parsed.polished) : '';
+    const keyPhrase = typeof parsed.keyPhrase === 'string' ? parsed.keyPhrase.trim() : undefined;
+
+    if (!natural && !polished) {
+      return { natural: '', polished: '', source: 'error', error: 'AI chưa trả về câu tiếng Anh hợp lệ.' };
+    }
+    return {
+      natural: natural || polished,
+      polished: polished || natural,
+      ...(keyPhrase ? { keyPhrase } : {}),
+      source: 'api',
+    };
+  } catch {
+    return { natural: '', polished: '', source: 'error', error: 'Lỗi đọc dữ liệu chuyển đổi tiếng Việt.' };
+  }
+}
+
+/**
+ * Code-Switching Bridge: converts a learner's Vietnamese intent into 2 natural,
+ * speakable English replies tailored to the AI tutor's latest question.
+ */
+export async function translateVietnameseIntentToEnglish(options: {
+  vietnameseText: string;
+  aiLastMessage?: string;
+  role: CoachRole;
+  supportLevel: SupportLevel;
+  provider?: Provider | null;
+  fallbackProviders?: Provider[];
+  signal?: AbortSignal;
+}): Promise<VietnameseBridgeResult> {
+  const vi = options.vietnameseText.trim();
+  if (!vi) {
+    return { natural: '', polished: '', source: 'error', error: 'Hãy nhập hoặc nói ý tiếng Việt trước.' };
+  }
+
+  const prompt = [
+    'You are an instant Vietnamese-to-English speaking coach bridge.',
+    `Context role: ${options.role}. Learner level: ${levelLabel(options.supportLevel)}.`,
+    options.aiLastMessage ? `AI tutor just asked/said: "${options.aiLastMessage.slice(0, 240)}"` : '',
+    `Learner wants to express this idea in Vietnamese: "${vi.slice(0, 280)}"`,
+    'Return ONLY valid compact JSON:',
+    '{"natural":"1 short, natural, easy-to-speak English sentence (max 18 words)","polished":"1 more fluent/native or professional English version (max 22 words)","keyPhrase":"1 standout 2-4 word English collocation from the sentence"}',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    const res = await callRoutedAI({
+      tier: 'fast',
+      prompt,
+      provider: options.provider,
+      fallbackProviders: options.fallbackProviders,
+      expectJson: true,
+      temperature: 0.35,
+      timeoutMs: 10000,
+      signal: options.signal,
+    });
+    return parseVietnameseBridgeResponse(res.text);
+  } catch {
+    return {
+      natural: '',
+      polished: '',
+      source: 'error',
+      error: 'Không chuyển sang tiếng Anh được lúc này (kiểm tra mạng hoặc API Key).',
+    };
   }
 }

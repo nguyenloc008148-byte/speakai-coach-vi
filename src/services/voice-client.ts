@@ -35,6 +35,7 @@ export interface RolePromptOptions {
   vietnameseHints?: boolean;
   bilingualCorrections?: boolean;
   speechSpeed?: number;
+  memoryDirective?: string;
 }
 
 export function getRolePrompt(role: CoachRole, topicPrompt?: string, options?: RolePromptOptions): string {
@@ -150,6 +151,11 @@ Keep sentences natural, concise, and encourage the user to speak more.`;
   const trimmedTopic = topicPrompt?.trim();
   if (trimmedTopic) {
     extras.push(`SESSION TOPIC / TASK:\n${trimmedTopic}`);
+  }
+
+  const trimmedMemory = options?.memoryDirective?.trim();
+  if (trimmedMemory) {
+    extras.push(trimmedMemory);
   }
 
   return extras.length > 0 ? `${base}\n\n${extras.join('\n\n')}` : base;

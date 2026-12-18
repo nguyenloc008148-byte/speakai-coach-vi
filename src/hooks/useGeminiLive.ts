@@ -5,6 +5,11 @@ import { BrowserChatVoiceClient } from '../services/browser-chat-voice-client';
 import { AudioRecorder } from '../audio/audio-recorder';
 import { AudioPlayer } from '../audio/audio-player';
 import { generateSessionReport, heuristicBand } from '../services/session-report';
+import {
+  buildActiveRecallDirective,
+  recordSessionToMemoryLocal,
+  synthesizeSessionMemoryWithAI,
+} from '../services/learner-memory';
 import { VoiceClient, VoiceClientCallbacks, RolePromptOptions } from '../services/voice-client';
 import { findProvider, activeKey, rotateKey } from '../services/providers';
 import { t, getLang } from '../i18n/store';
@@ -494,6 +499,14 @@ export function useGeminiLive(
           corrections,
           sessionVocab,
         );
+        recordSessionToMemoryLocal({
+          role: activeRole,
+          topicTitle: activeTopicTitleRef.current,
+          transcript: entries,
+          feedbackLogs: corrections,
+          vocabCards: sessionVocab,
+          report: fallbackReport,
+        });
       }
       return;
     }
@@ -502,14 +515,28 @@ export function useGeminiLive(
       .map((e) => `${e.role === 'user' ? 'Speaker' : 'Coach'}: ${e.text}`)
       .join('\n');
 
+    // Immediate local memory update so Active-Recall works even if report API fails
+    recordSessionToMemoryLocal({
+      role: activeRole,
+      topicTitle: activeTopicTitleRef.current,
+      transcript: entries,
+      feedbackLogs: corrections,
+      vocabCards: sessionVocab,
+      report: fallbackReport,
+    });
+
     setReport(fallbackReport);
     setReportStatus('loading');
 
     const reportSessionSeq = sessionSeqRef.current;
+    const fallbackProviders = settingsRef.current.providers.filter(
+      (p) => p.id !== reportProvider.id && p.keys && p.keys.length > 0,
+    );
     generateSessionReport(reportProvider, transcriptText, corrections, {
       role: activeRole,
       interviewConfig: activeInterviewConfigRef.current,
       lang: getLang(),
+      fallbackProviders,
     })
       .then((result) => {
         if (reportSessionSeq !== sessionSeqRef.current) return;
@@ -525,6 +552,21 @@ export function useGeminiLive(
           corrections,
           sessionVocab,
         );
+        recordSessionToMemoryLocal({
+          role: activeRole,
+          topicTitle: activeTopicTitleRef.current,
+          transcript: entries,
+          feedbackLogs: corrections,
+          vocabCards: sessionVocab,
+          report: result.report,
+        });
+        // Non-blocking deep AI memory synthesis in background
+        void synthesizeSessionMemoryWithAI({
+          provider: reportProvider,
+          fallbackProviders,
+          transcript: entries,
+          feedbackLogs: corrections,
+        });
         if (result.usedKeyIndex !== reportProvider.keyIndex) {
           persistProviderKey({ ...reportProvider, keyIndex: result.usedKeyIndex });
         }
@@ -801,10 +843,14 @@ export function useGeminiLive(
     sessionSeqRef.current += 1;
     attemptSeqRef.current += 1;
 
+    const memoryDirective =
+      nextCallMode === 'practice' ? buildActiveRecallDirective() : '';
+
     const promptOptions: RolePromptOptions = {
       bilingualCorrections: getLang() === 'vi',
       vietnameseHints: !!options?.vietnameseHints,
       speechSpeed: options?.speechSpeed ?? 1.0,
+      ...(memoryDirective ? { memoryDirective } : {}),
     };
 
     try {
